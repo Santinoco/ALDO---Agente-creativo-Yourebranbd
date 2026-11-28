@@ -10,6 +10,7 @@ dependencies = [
     "pydantic",
     "pydantic-settings",
     "langgraph>=1.2,<2",
+    "langgraph-checkpoint-sqlite>=3.1,<4",
     "fastapi",
     # FastAPI la necesita para recibir archivos (la subida de videos).
     "python-multipart>=0.0.20",

@@ -9,6 +9,7 @@ Para levantarla:
 """
 
 import threading
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from yourebrand.core.config import get_settings
 from yourebrand.core.reliability import InvalidUserInputError
 from yourebrand.core.storage import (
     InvalidVideoError,
@@ -37,9 +39,11 @@ from yourebrand.creative.graph import (
     StepTrace,
     TurnOutcome,
     build_graph,
+    load_session,
     open_session,
     resume_turn,
     run_turn,
+    sqlite_checkpointer,
 )
 from yourebrand.creative.schemas import GeneratedIdea
 from yourebrand.creative.tools import build_creative_registry
@@ -103,13 +107,14 @@ class SessionStore:
     """Sesiones abiertas: qué cliente corresponde a cada thread_id.
 
     El cliente lo fija el servidor al abrir la sesión: el navegador solo manda
-    el thread_id, así una petición no puede cambiar de cliente. Vive en memoria,
-    como el checkpointer; en la iteración 3 se reemplaza por lo que guarda el
-    checkpointer SQLite, para retomar sesiones después de reiniciar.
+    el thread_id, así una petición no puede cambiar de cliente. Las sesiones que
+    no están en memoria (por ejemplo, después de reiniciar) se reabren desde el
+    checkpointer con `load`, que lee el cliente del estado guardado.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, load: Callable[[str], AgentSession | None]) -> None:
         self._sessions: dict[str, AgentSession] = {}
+        self._load = load
         self._lock = threading.Lock()  # FastAPI atiende peticiones en varios hilos
 
     def add(self, session: AgentSession) -> None:
@@ -118,7 +123,13 @@ class SessionStore:
 
     def get(self, thread_id: str) -> AgentSession | None:
         with self._lock:
-            return self._sessions.get(thread_id)
+            session = self._sessions.get(thread_id)
+        if session is None:
+            # Fuera del lock: una consulta a SQLite no frena a las demás sesiones.
+            session = self._load(thread_id)
+            if session is not None:
+                self.add(session)
+        return session
 
 
 def create_app(graph=None) -> FastAPI:
@@ -129,13 +140,17 @@ def create_app(graph=None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        checkpointer = None
         if app.state.graph is None:
-            app.state.graph = build_graph(build_creative_registry())
+            checkpointer = sqlite_checkpointer(get_settings().checkpoint_path)
+            app.state.graph = build_graph(build_creative_registry(), checkpointer=checkpointer)
         yield
+        if checkpointer is not None:
+            checkpointer.conn.close()
 
     app = FastAPI(title="Yourebrand: Agente Creativo", lifespan=lifespan)
     app.state.graph = graph
-    app.state.sessions = SessionStore()
+    app.state.sessions = SessionStore(lambda thread_id: load_session(app.state.graph, thread_id))
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:

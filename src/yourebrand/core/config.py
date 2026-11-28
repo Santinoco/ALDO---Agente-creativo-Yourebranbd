@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     # Videos subidos y lo que se deriva de ellos. Local, en la máquina donde corre
     # la app; fuera de git. Ver core/storage.py.
     storage_dir: Path = PROJECT_ROOT / "storage"
+    # Checkpoints de las sesiones del agente (core de la iteración 3). Va dentro
+    # de storage/, fuera de git: guarda conversaciones con material de clientes.
+    # No choca con las carpetas de clientes: un client_id no puede tener puntos.
+    checkpoint_path: Path = PROJECT_ROOT / "storage" / "checkpoints.sqlite"
     max_video_mb: int = Field(default=500, gt=0)
     # Transcripción local con faster-whisper (ver core/transcription.py).
     # "small" anda bien en español en CPU; "medium" es más preciso y más lento.

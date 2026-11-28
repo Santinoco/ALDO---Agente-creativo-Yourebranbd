@@ -22,12 +22,16 @@ del contexto que arma `run_tools`, nunca del modelo.
 
 import logging
 import operator
+import re
+import sqlite3
 import uuid
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Annotated, Any, Literal, TypedDict
 
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 from pydantic import BaseModel, Field
@@ -218,6 +222,14 @@ def checkpoint_serializer() -> JsonPlusSerializer:
     )
 
 
+def sqlite_checkpointer(path: Path) -> SqliteSaver:
+    """Checkpointer que guarda las sesiones en un archivo: sobreviven a un reinicio."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # check_same_thread=False: FastAPI atiende cada petición en un hilo distinto.
+    # SqliteSaver ordena el acceso con su propio lock.
+    conn = sqlite3.connect(path, check_same_thread=False)
+    return SqliteSaver(conn, serde=checkpoint_serializer())
+
 def build_graph(
     registry: ToolRegistry,
     *,
@@ -229,7 +241,7 @@ def build_graph(
 
     El registry entra como parámetro para que los tests usen tools de prueba.
     Sin `checkpointer`, la conversación vive en memoria mientras dura el
-    proceso; en la iteración 3 se pasa uno de SQLite y no cambia nada más.
+    proceso (lo usan los tests); la app pasa el de `sqlite_checkpointer`.
     """
     if max_steps < 1:
         raise ValueError("max_steps debe ser al menos 1")
@@ -444,6 +456,24 @@ def open_session(client_id: str) -> AgentSession:
     tenant = TenantContext(client_id)
     client_data_dir(tenant)  # lanza UnknownClientError si no hay datos del cliente
     return AgentSession(thread_id=uuid.uuid4().hex, client_id=tenant.client_id)
+
+
+_THREAD_ID_PATTERN = re.compile(r"[0-9a-f]{32}")
+
+
+def load_session(graph, thread_id: str) -> AgentSession | None:
+    """Reabre una sesión guardada en el checkpointer, por ejemplo después de reiniciar.
+
+    El cliente sale del estado guardado, que fijó el servidor al abrir la sesión;
+    nunca de la petición. Una sesión sin mensajes todavía no tiene checkpoint.
+    """
+    if not _THREAD_ID_PATTERN.fullmatch(thread_id):
+        return None
+    snapshot = graph.get_state({"configurable": {"thread_id": thread_id}})
+    client_id = snapshot.values.get("client_id")
+    if client_id is None:
+        return None
+    return AgentSession(thread_id=thread_id, client_id=TenantContext(client_id).client_id)
 
 
 def _format_duration(seconds: float | None) -> str:
