@@ -11,6 +11,8 @@ dependencies = [
     "pydantic-settings",
     "langgraph>=1.2,<2",
     "langgraph-checkpoint-sqlite>=3.1,<4",
+    # 2.6 sumó los data sources de la API 2025-09-03; 3.1, los reintentos que apagamos.
+    "notion-client>=3.1,<4",
     "fastapi",
     # FastAPI la necesita para recibir archivos (la subida de videos).
     "python-multipart>=0.0.20",

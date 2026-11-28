@@ -11,12 +11,14 @@ la tool correcta, así que dicen qué devuelve cada una y cuándo conviene usarl
 import json
 import logging
 import uuid
+from functools import partial
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, create_model, field_validator
 
+from yourebrand.core import notion
 from yourebrand.core.config import get_settings
-from yourebrand.core.errors import BudgetExceededError, LLMError
+from yourebrand.core.errors import BudgetExceededError, LLMError, NotionError
 from yourebrand.core.reliability import validate_user_text
 from yourebrand.core.tools import (
     ApprovalPreviewError,
@@ -34,8 +36,9 @@ from yourebrand.creative.ideas import (
     generate_ideas_with_usage,
     refine_idea_with_usage,
 )
+from yourebrand.creative.save_ideas import SaveIdeasArgs, save_ideas_preview, save_ideas_tool
 from yourebrand.creative.schemas import ContentType, GeneratedIdea
-from yourebrand.creative.similarity import check_idea_similarity
+from yourebrand.creative.similarity import SOURCE_LABELS, check_idea_similarity
 from yourebrand.core.media import MediaError
 from yourebrand.core.storage import PLAN_ID_PATTERN, VIDEO_ID_PATTERN, UnknownPlanError, UnknownVideoError
 from yourebrand.core.transcription import TranscriptionFailedError, TranscriptionUnavailableError
@@ -49,6 +52,10 @@ logger = logging.getLogger(__name__)
 # Sin posts no es un error: una marca nueva todavía no publicó nada. El modelo
 # tiene que saberlo para no inventar una línea de feed que no existe.
 NO_POSTS_MESSAGE = "Esta marca todavía no tiene posts anteriores cargados."
+NOTHING_TO_COMPARE_MESSAGE = (
+    "Esta marca todavía no tiene posts ni ideas guardadas: no hay contra qué comparar. "
+    "No presentes las ideas como verificadas."
+)
 
 # Clave de la metadata donde generate_ideas deja las ideas para el estado del
 # grafo. La metadata no la ve el modelo: es para la aplicación.
@@ -256,16 +263,34 @@ class CheckSimilarityArgs(BaseModel):
     )
 
 
-def check_similarity_tool(args: dict[str, Any], ctx: ExecutionContext) -> ToolResult:
-    """Compara ideas de la sesión contra lo que el cliente ya publicó."""
+def _saved_ideas(store: notion.NotionIdeaStore | None, ctx: ExecutionContext) -> tuple[list, str | None]:
+    """Ideas que el cliente ya guardó en Notion, y un aviso si no se pudieron leer.
+
+    Si Notion falla, la verificación sigue contra los posts: es mejor que no
+    verificar, siempre que el modelo sepa que faltó una parte.
+    """
+    if store is None:
+        return [], None
+    try:
+        return store.list_ideas(ctx.tenant, run_id=ctx.run_id), None
+    except NotionError as exc:
+        return [], (f"No se pudieron leer las ideas guardadas en Notion ({type(exc).__name__}): se comparó "
+                    "solo contra lo publicado. Avisale a la persona que esa parte no se verificó.")
+
+
+def check_similarity_tool(args: dict[str, Any], ctx: ExecutionContext,
+                          store: notion.NotionIdeaStore | None = None) -> ToolResult:
+    """Compara ideas de la sesión contra lo que el cliente ya publicó y lo que ya guardó en Notion."""
     idea_ids = list(dict.fromkeys(args["idea_ids"]))  # sin repetidos, en el mismo orden
     known = {idea.id: idea for idea in ctx.session_ideas}
     missing = [idea_id for idea_id in idea_ids if idea_id not in known]
     if missing:
         return _unknown_ideas_result(missing, known)
 
+    saved, notion_warning = _saved_ideas(store, ctx)
     try:
-        check = check_idea_similarity(ctx.tenant, [known[idea_id] for idea_id in idea_ids], run_id=ctx.run_id)
+        check = check_idea_similarity(ctx.tenant, [known[idea_id] for idea_id in idea_ids], run_id=ctx.run_id,
+                                      saved=saved)
     except LLMError as exc:
         metadata: dict[str, Any] = {"error_type": type(exc).__name__}
         usage = getattr(exc, "usage", None)
@@ -282,26 +307,35 @@ def check_similarity_tool(args: dict[str, Any], ctx: ExecutionContext) -> ToolRe
         # No es "distinta": no se comparó contra nada y el modelo tiene que saberlo.
         return ToolResult(
             ok=True,
-            content=json.dumps({"checked": False, "message": NO_POSTS_MESSAGE}, ensure_ascii=False),
+            content=json.dumps({"checked": False, "message": notion_warning or NOTHING_TO_COMPARE_MESSAGE},
+                               ensure_ascii=False),
             metadata={"checked": False},
         )
 
-    titles = {reference.id: reference.title for reference in check.references}
+    by_id = {reference.id: reference for reference in check.references}
     results = [
         {
             "idea_id": verdict.idea_id,
             "verdict": verdict.verdict,
             "reason": verdict.reason,
-            "similar_to": [{"id": ref_id, "title": titles[ref_id]} for ref_id in verdict.reference_ids],
+            "similar_to": [{"id": ref_id, "title": by_id[ref_id].title,
+                            "source": SOURCE_LABELS[by_id[ref_id].source]} for ref_id in verdict.reference_ids],
         }
         for verdict in check.verdicts
     ]
+    compared = {"posts": sum(r.source == "post" for r in check.references),
+                "ideas_guardadas": sum(r.source == "notion" for r in check.references)}
     emit(logger, "similarity_checked", run_id=ctx.run_id, client_id=ctx.tenant.client_id, ideas=len(results),
-         flagged=sum(item["verdict"] != "distinta" for item in results))
+         flagged=sum(item["verdict"] != "distinta" for item in results), **compared,
+         notion_failed=notion_warning is not None)
+    body: dict[str, Any] = {"checked": True, "compared_against": compared, "results": results}
+    if notion_warning:
+        body["warning"] = notion_warning
     return ToolResult(
         ok=True,
-        content=json.dumps({"checked": True, "results": results}, ensure_ascii=False),
-        metadata={"checked": True, **model_usage_metadata(check.usage.input_tokens, check.usage.output_tokens)},
+        content=json.dumps(body, ensure_ascii=False),
+        metadata={"checked": True, **compared,
+                  **model_usage_metadata(check.usage.input_tokens, check.usage.output_tokens)},
     )
 
 
@@ -498,19 +532,33 @@ def _generation_timeout_s() -> float:
     return settings.llm_timeout_seconds * attempts + max_backoff_s * settings.llm_max_retries + 5
 
 
+# Marca "leer de la configuración" para idea_store: None ya significa "sin Notion".
+_FROM_SETTINGS: Any = object()
+
+# Plazo de save_ideas_to_notion. Es una red de seguridad: los plazos reales los
+# pone core/notion.py por llamada. Si se vence, lo que siga corriendo no duplica
+# nada, porque guardar es idempotente.
+SAVE_IDEAS_TIMEOUT_S = 300
+
+
 def build_creative_registry(
     *,
     generation_timeout_s: float | None = None,
     video_edit: bool | None = None,
     video_edit_timeout_s: float | None = None,
     video_edit_max_calls: int | None = None,
+    idea_store: notion.NotionIdeaStore | None = _FROM_SETTINGS,
 ) -> ToolRegistry:
     """Registry con todas las tools del Agente Creativo.
 
     `generation_timeout_s` se calcula de la configuración si no se pasa, y
     `video_edit` (si se registra plan_video_edit) sale de MODEL_VIDEO_EDIT; los
-    tests los pasan para no depender del `.env`.
+    tests los pasan para no depender del `.env`. `idea_store` es la base de
+    Notion: sale de NOTION_API_KEY y NOTION_DATABASE_ID, y con None no se
+    registra la tool de guardar.
     """
+    if idea_store is _FROM_SETTINGS:
+        idea_store = notion.get_idea_store()
     if generation_timeout_s is None:
         generation_timeout_s = _generation_timeout_s()
     if video_edit is None:
@@ -585,8 +633,9 @@ def build_creative_registry(
         Tool(
             name="check_similarity",
             description=(
-                "Compara ideas ya generadas en esta conversación contra lo que la marca publicó y dice, "
-                "por idea, si es 'repetida', 'parecida' o 'distinta', a qué post se parece y por qué. "
+                "Compara ideas ya generadas en esta conversación contra lo que la marca publicó y contra "
+                "las ideas que el equipo ya guardó en Notion, y dice, por idea, si es 'repetida', 'parecida' "
+                "o 'distinta', a qué se parece (un post o una idea guardada) y por qué. "
                 "Usala antes de presentar ideas cuando el pedido o alguna idea trate un tema, producto, "
                 "formato o serie que la marca ya publicó, o cuando la persona pida evitar repetir. Usala "
                 "aunque te parezca que la idea ya se diferencia: notar el parecido no reemplaza la "
@@ -596,7 +645,7 @@ def build_creative_registry(
                 "otra, una sola vez. Si es parecida, mostrala y avisá a qué post se parece: decide la persona."
             ),
             kind="compute",
-            fn=check_similarity_tool,
+            fn=partial(check_similarity_tool, store=idea_store),
             args_model=CheckSimilarityArgs,
             timeout_s=generation_timeout_s,
             retries=0,
@@ -646,7 +695,33 @@ def build_creative_registry(
                 approval_preview=render_video_preview,
             )
         )
-    skills =list(available_skills().values())
+    if idea_store is not None:
+        registry.register(
+            Tool(
+                name="save_ideas_to_notion",
+                description=(
+                    "Guarda ideas de esta conversación en la base de Notion del equipo, por su id. Antes de "
+                    "ejecutarse, la app pausa y le muestra las ideas a la persona, que puede aprobarlas, "
+                    "modificarlas o rechazarlas: no le preguntes vos si las aprueba, llamala directamente. "
+                    "Usala cuando la persona pide guardar ideas o acepta tu propuesta de guardarlas; no "
+                    "guardes por iniciativa propia. Si no queda claro cuáles, preguntale. Si las aprueba, "
+                    "contale qué se guardó y qué cambió ella. Si las rechaza, no se guarda nada: "
+                    "preguntale qué quiere cambiar. Una idea ya guardada no se duplica."
+                ),
+                # external_effect: escribe en un sistema de afuera. core/tools.py
+                # no deja crear una tool así sin requires_approval.
+                kind="external_effect",
+                fn=partial(save_ideas_tool, store=idea_store),
+                args_model=SaveIdeasArgs,
+                timeout_s=SAVE_IDEAS_TIMEOUT_S,
+                retries=0,  # los reintentos los hace core/notion.py
+                requires_approval=True,
+                approval_preview=save_ideas_preview,
+                editable_on_approval=True,
+                max_calls_per_run=3,
+            )
+        )
+    skills = list(available_skills().values())
     if skills:
         registry.register(
             Tool(

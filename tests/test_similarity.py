@@ -4,9 +4,12 @@ import json
 from functools import partial
 from types import SimpleNamespace
 
+import httpx
 import pytest
+from notion_client.errors import APIResponseError
 
 from yourebrand.core import llm
+from yourebrand.core.notion import IdeaRecord
 from yourebrand.core.providers import Message, TurnResult
 from yourebrand.core.reliability import call_with_retry
 from yourebrand.core.tenancy import TenantContext
@@ -29,6 +32,10 @@ def answer(monkeypatch, *verdicts):
     monkeypatch.setattr(similarity, "complete_structured", fake)
     monkeypatch.setattr(similarity, "load_previous_posts", lambda tenant: POSTS)
     return calls
+
+
+def api_error(status):
+    return APIResponseError(code="x", status=status, message="x", headers=httpx.Headers(), raw_body_text="{}")
 
 
 def ctx(*ideas):
@@ -101,3 +108,62 @@ def test_graph_passes_session_ideas_across_turns(monkeypatch):
     assert outcome.reply == "Listo."
     steps = [(s.tool_name, s.ok) for s in outcome.trace if s.kind == "tool"]
     assert ("check_similarity", True) in steps
+
+
+# --- Ideas guardadas en Notion como referencias ---------------------------------------
+
+
+def saved_idea(idea_id="idea-guardada", title="Ranking de cafés del centro"):
+    return IdeaRecord(idea_id=idea_id, title=title, content_type="design", format="carrusel",
+                      pillar="Rankings", description="Top 5 de cafés.", rationale="Encaja.")
+
+
+def test_saved_ideas_are_references_with_their_origin(monkeypatch, store):
+    store.save_idea(TenantContext("tambor"), saved_idea(title='El "mejor" café'), run_id="r")
+    calls = answer(monkeypatch, verdict("repetida", ["guardada-1"]))
+
+    result = tools.check_similarity_tool({"idea_ids": [IDEA.id]}, ctx(IDEA), store=store)
+
+    body = json.loads(result.content)
+    assert body["compared_against"] == {"posts": 2, "ideas_guardadas": 1}
+    assert body["results"][0]["similar_to"] == [{"id": "guardada-1", "title": 'El "mejor" café',
+                                                 "source": "idea guardada"}]
+    assert 'origen="idea guardada" titulo="El \'mejor\' café"' in calls[0]["prompt"]
+    assert 'origen="post"' in calls[0]["prompt"]
+
+
+def test_an_idea_is_not_compared_against_itself(monkeypatch, store):
+    store.save_idea(TenantContext("tambor"), saved_idea(idea_id=IDEA.id), run_id="r")
+    calls = answer(monkeypatch, verdict("distinta", []))
+    body = json.loads(tools.check_similarity_tool({"idea_ids": [IDEA.id]}, ctx(IDEA), store=store).content)
+    assert body["compared_against"]["ideas_guardadas"] == 0 and "guardada-1" not in calls[0]["prompt"]
+
+
+def test_only_the_clients_saved_ideas_are_compared(monkeypatch, store):
+    store.save_idea(TenantContext("thomyytripodi"), saved_idea(), run_id="r")
+    answer(monkeypatch, verdict("distinta", []))
+    body = json.loads(tools.check_similarity_tool({"idea_ids": [IDEA.id]}, ctx(IDEA), store=store).content)
+    assert body["compared_against"]["ideas_guardadas"] == 0
+
+
+def test_saved_ideas_alone_are_enough_to_compare(monkeypatch, store):
+    store.save_idea(TenantContext("tambor"), saved_idea(), run_id="r")
+    calls = answer(monkeypatch, verdict("parecida", ["guardada-1"]))
+    monkeypatch.setattr(similarity, "load_previous_posts", lambda tenant: None)
+    body = json.loads(tools.check_similarity_tool({"idea_ids": [IDEA.id]}, ctx(IDEA), store=store).content)
+    assert body["checked"] and body["compared_against"] == {"posts": 0, "ideas_guardadas": 1} and calls
+
+
+def test_if_notion_fails_it_checks_against_posts_and_says_so(monkeypatch, store, fake):
+    fake.fail["retrieve"] = [api_error(401)]
+    answer(monkeypatch, verdict("distinta", []))
+    result = tools.check_similarity_tool({"idea_ids": [IDEA.id]}, ctx(IDEA), store=store)
+    body = json.loads(result.content)
+    assert result.ok and body["compared_against"] == {"posts": 2, "ideas_guardadas": 0}
+    assert "NotionConfigurationError" in body["warning"]
+
+
+def test_saved_references_are_capped_to_the_newest():
+    saved = [saved_idea(idea_id=f"idea-{i}", title=f"Idea {i}") for i in range(similarity.MAX_SAVED_REFERENCES + 5)]
+    refs = similarity.saved_references(saved)
+    assert len(refs) == similarity.MAX_SAVED_REFERENCES and refs[0].title == "Idea 0"

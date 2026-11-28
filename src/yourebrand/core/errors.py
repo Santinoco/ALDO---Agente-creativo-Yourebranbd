@@ -1,8 +1,21 @@
-"""Errores de la capa de modelos, iguales para cualquier proveedor.
+"""Errores de los servicios externos: modelos y Notion.
 
-Cada proveedor traduce las excepciones de su SDK a estos tipos. El resto del
-sistema solo conoce estos: nunca captura un error de un SDK.
+Cada módulo que usa un SDK (core/providers/, core/notion.py) traduce sus
+excepciones a estos tipos. El resto del sistema solo conoce estos: nunca
+captura un error de un SDK.
 """
+
+
+class TransientError(Exception):
+    """Falla temporal de un servicio externo. `call_with_retry` la reintenta.
+
+    Es la base común de las fallas temporales de los modelos y de Notion: los
+    reintentos son los mismos para todos, pero un error de Notion no es un
+    error del modelo (LLMError).
+    """
+
+    # Espera que pide el servicio antes de reintentar, si la informa.
+    retry_after_seconds: float | None = None
 
 
 class LLMError(Exception):
@@ -17,7 +30,7 @@ class InvalidRequestError(LLMError):
     """El proveedor rechazó el pedido por estar mal armado. No se reintenta."""
 
 
-class TransientProviderError(LLMError):
+class TransientProviderError(LLMError, TransientError):
     """Falla temporal del proveedor. Se puede reintentar."""
 
 
@@ -26,7 +39,6 @@ class RateLimitError(TransientProviderError):
 
     def __init__(self, message: str, *, retry_after_seconds: float | None = None) -> None:
         super().__init__(message)
-        # Espera que pide el proveedor antes de reintentar, si la informa.
         self.retry_after_seconds = retry_after_seconds
 
 
@@ -52,3 +64,23 @@ class RefusedOutputError(LLMOutputError):
 
 class InvalidOutputError(LLMOutputError):
     """La respuesta no cumple el schema pedido."""
+
+
+class NotionError(Exception):
+    """Error base de Notion (ver core/notion.py)."""
+
+
+class NotionConfigurationError(NotionError):
+    """Clave inválida, base inexistente o no compartida con la integración. No se reintenta."""
+
+
+class NotionRequestError(NotionError):
+    """Notion rechazó el pedido, por ejemplo por una columna con otro nombre o tipo. No se reintenta."""
+
+
+class TransientNotionError(NotionError, TransientError):
+    """Falla temporal de Notion: límite de uso, error del servidor, timeout o red. Se puede reintentar."""
+
+    def __init__(self, message: str, *, retry_after_seconds: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds

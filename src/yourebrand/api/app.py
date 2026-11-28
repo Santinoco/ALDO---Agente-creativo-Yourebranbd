@@ -33,6 +33,7 @@ from yourebrand.core.tenancy import InvalidClientIdError, UnknownClientError, li
 from yourebrand.core.trace import TraceEvent
 from yourebrand.creative.graph import (
     AgentSession,
+    InvalidApprovalError,
     NoPendingApprovalError,
     PendingApprovalError,
     SessionClientMismatchError,
@@ -43,9 +44,11 @@ from yourebrand.creative.graph import (
     open_session,
     resume_turn,
     run_turn,
+    session_history,
     sqlite_checkpointer,
 )
 from yourebrand.creative.schemas import GeneratedIdea
+from yourebrand.creative.sessions import SessionIndex
 from yourebrand.creative.tools import build_creative_registry
 from yourebrand.creative.video_render import RenderNotReadyError, RenderStatus, get_render, render_output
 
@@ -59,6 +62,26 @@ class SessionRequest(BaseModel):
 class SessionResponse(BaseModel):
     thread_id: str
     client_id: str
+
+
+class SessionSummaryResponse(BaseModel):
+    thread_id: str
+    title: str | None
+    created_at: str
+    updated_at: str
+
+
+class HistoryEntry(BaseModel):
+    kind: str  # "user", "agent" o "ideas"
+    text: str | None = None
+    ideas: list[GeneratedIdea] = Field(default_factory=list)
+
+
+class SessionHistoryResponse(BaseModel):
+    thread_id: str
+    client_id: str
+    entries: list[HistoryEntry]
+    pending_approval: list[dict[str, Any]] | None = None
 
 
 class MessageRequest(BaseModel):
@@ -101,6 +124,9 @@ class ApprovalRequest(BaseModel):
     approved: bool
     # Al rechazar, qué cambiar: el agente vuelve a planear con esto.
     comment: str | None = None
+    # Al aprobar modificando: los cambios de cada pedido editable, por call_id.
+    # Para guardar ideas: {call_id: {idea_id: {"title": "...", ...}}}.
+    edits: dict[str, dict[str, Any]] | None = None
 
 
 class SessionStore:
@@ -108,8 +134,9 @@ class SessionStore:
 
     El cliente lo fija el servidor al abrir la sesión: el navegador solo manda
     el thread_id, así una petición no puede cambiar de cliente. Las sesiones que
-    no están en memoria (por ejemplo, después de reiniciar) se reabren desde el
-    checkpointer con `load`, que lee el cliente del estado guardado.
+    no están en memoria (por ejemplo, después de reiniciar) se reabren con
+    `load`: del índice de sesiones o, si no está ahí, del estado guardado en el
+    checkpointer.
     """
 
     def __init__(self, load: Callable[[str], AgentSession | None]) -> None:
@@ -132,25 +159,35 @@ class SessionStore:
         return session
 
 
-def create_app(graph=None) -> FastAPI:
+def create_app(graph=None, session_index: SessionIndex | None = None) -> FastAPI:
     """Arma la app. Sin `graph`, lo construye al arrancar con las tools reales.
 
-    Los tests pasan un grafo propio y no dependen del `.env`.
+    Los tests pasan un grafo propio y no dependen del `.env`; sin
+    `session_index`, el índice vive en memoria. La app real guarda los dos (el
+    estado y el índice) en el archivo de CHECKPOINT_PATH.
     """
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         checkpointer = None
         if app.state.graph is None:
-            checkpointer = sqlite_checkpointer(get_settings().checkpoint_path)
+            path = get_settings().checkpoint_path
+            checkpointer = sqlite_checkpointer(path)
             app.state.graph = build_graph(build_creative_registry(), checkpointer=checkpointer)
+            app.state.session_index = SessionIndex(path)
         yield
         if checkpointer is not None:
             checkpointer.conn.close()
+            app.state.session_index.close()
 
     app = FastAPI(title="Yourebrand: Agente Creativo", lifespan=lifespan)
     app.state.graph = graph
-    app.state.sessions = SessionStore(lambda thread_id: load_session(app.state.graph, thread_id))
+    app.state.session_index = session_index or SessionIndex(":memory:")
+
+    def load(thread_id: str) -> AgentSession | None:
+        return app.state.session_index.get(thread_id) or load_session(app.state.graph, thread_id)
+
+    app.state.sessions = SessionStore(load)
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
@@ -169,7 +206,28 @@ def create_app(graph=None) -> FastAPI:
         except UnknownClientError:
             raise HTTPException(status_code=404, detail="cliente desconocido") from None
         app.state.sessions.add(session)
+        app.state.session_index.add(session)
         return SessionResponse(thread_id=session.thread_id, client_id=session.client_id)
+
+    # Conversaciones anteriores de un cliente, para retomarlas. Solo las que
+    # tienen al menos un mensaje.
+    @app.get("/sessions")
+    def list_sessions(client_id: str) -> list[SessionSummaryResponse]:
+        try:
+            tenant = TenantContext(client_id)
+        except InvalidClientIdError:
+            raise HTTPException(status_code=422, detail="client_id inválido") from None
+        return [SessionSummaryResponse(**vars(summary)) for summary in app.state.session_index.list_for(tenant)]
+
+    # Lo necesario para volver a mostrar una conversación, incluida la pausa pendiente.
+    @app.get("/sessions/{thread_id}")
+    def get_session(thread_id: str) -> SessionHistoryResponse:
+        session = _session(thread_id)
+        try:
+            history = session_history(app.state.graph, session)
+        except SessionClientMismatchError:
+            raise HTTPException(status_code=409, detail="la sesión pertenece a otro cliente") from None
+        return SessionHistoryResponse(thread_id=session.thread_id, client_id=session.client_id, **history)
 
     # Subida de un video. El cliente sale de la sesión abierta en el servidor,
     # nunca de la petición: así no se puede guardar un video en otro cliente.
@@ -197,6 +255,7 @@ def create_app(graph=None) -> FastAPI:
             raise HTTPException(status_code=404, detail="sesión desconocida")
         try:
             outcome = run_turn(app.state.graph, session, request.text, request.video_ids)
+            app.state.session_index.touch(session.thread_id, request.text)
         except InvalidUserInputError as exc:
             # El mensaje describe la forma del texto, nunca lo cita.
             raise HTTPException(status_code=422, detail=str(exc)) from None
@@ -208,14 +267,16 @@ def create_app(graph=None) -> FastAPI:
             raise HTTPException(status_code=409, detail="primero aprobá o rechazá lo pendiente") from None
         return TurnResponse.from_outcome(outcome)
 
-    # Resuelve la pausa del turno: aprobar o rechazar (con un comentario). El
-    # turno sigue donde se cortó y la respuesta es la misma que la de un mensaje.
+    # Resuelve la pausa del turno: aprobar, aprobar modificando o rechazar (con
+    # un comentario). El turno sigue donde se cortó y la respuesta es la misma
+    # que la de un mensaje.
     @app.post("/sessions/{thread_id}/approval")
     def resolve_approval(thread_id: str, request: ApprovalRequest) -> TurnResponse:
         session = _session(thread_id)
         try:
-            outcome = resume_turn(app.state.graph, session, request.approved, request.comment)
-        except InvalidUserInputError as exc:
+            outcome = resume_turn(app.state.graph, session, request.approved, request.comment, request.edits)
+            app.state.session_index.touch(session.thread_id)
+        except (InvalidUserInputError, InvalidApprovalError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
         except NoPendingApprovalError:
             raise HTTPException(status_code=409, detail="no hay nada pendiente de aprobación") from None

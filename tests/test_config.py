@@ -19,6 +19,9 @@ OPTIONAL = [
     "SUPABASE_URL",
     "SUPABASE_KEY",
     "NOTION_API_KEY",
+    "NOTION_DATABASE_ID",
+    "NOTION_TIMEOUT_SECONDS",
+    "NOTION_MAX_RETRIES",
     "MODEL_VIDEO_EDIT",
 ]
 
@@ -207,3 +210,35 @@ def test_invalid_llm_reliability_fails(clean_env, name, value):
 
     with pytest.raises(ValidationError):
         load()
+
+
+NOTION_ID = "1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6"
+
+
+def test_notion_is_optional(clean_env):
+    settings = load(**{k.lower(): v for k, v in REQUIRED.items()}, notion_api_key="", notion_database_id="")
+    assert not settings.notion_enabled
+
+
+@pytest.mark.parametrize("given", [
+    NOTION_ID,
+    "1a2b3c4d-5e6f-47a8-b9c0-d1e2f3a4b5c6",
+    f"https://www.notion.so/yourebrand/Ideas-{NOTION_ID}?v=ffffffffffffffffffffffffffffffff",
+    f"https://www.notion.so/Cafe-{NOTION_ID.upper()}",
+])
+def test_the_notion_database_id_accepts_the_id_or_the_url(clean_env, given):
+    settings = load(**{k.lower(): v for k, v in REQUIRED.items()}, notion_api_key="secret_x",
+                    notion_database_id=given)
+    assert settings.notion_enabled and settings.notion_database_id == NOTION_ID
+
+
+@pytest.mark.parametrize("given", ["ideas", "123", f"{NOTION_ID}{NOTION_ID}"])
+def test_a_malformed_notion_database_id_fails(clean_env, given):
+    with pytest.raises(ValidationError):
+        load(**{k.lower(): v for k, v in REQUIRED.items()}, notion_api_key="secret_x", notion_database_id=given)
+
+
+@pytest.mark.parametrize("only", [{"notion_api_key": "secret_x"}, {"notion_database_id": NOTION_ID}])
+def test_notion_key_and_database_go_together(clean_env, only):
+    with pytest.raises(ValidationError, match="van juntas"):
+        load(**{k.lower(): v for k, v in REQUIRED.items()}, **only)

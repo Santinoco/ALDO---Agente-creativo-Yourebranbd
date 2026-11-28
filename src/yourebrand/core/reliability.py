@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from yourebrand.core.errors import ProviderTimeoutError, RateLimitError, TransientProviderError
+from yourebrand.core.errors import ProviderTimeoutError, TransientError
 
 MAX_USER_TEXT_CHARS = 4000
 
@@ -69,8 +69,9 @@ def call_with_retry[T](
 ) -> tuple[T, int]:
     """Ejecuta `fn` y la reintenta ante fallas temporales. Devuelve el resultado y la cantidad de intentos.
 
-    Solo se reintenta `TransientProviderError`: cualquier otro error se propaga
-    en el primer intento, porque repetir la llamada daría el mismo resultado.
+    Solo se reintenta `TransientError` (de un modelo o de Notion): cualquier otro
+    error se propaga en el primer intento, porque repetir la llamada daría el
+    mismo resultado.
 
     `retry_timeouts=False` no reintenta `ProviderTimeoutError`: cuando se corta
     por tiempo, el modelo pudo haber generado (y cobrado) casi toda la respuesta,
@@ -80,11 +81,11 @@ def call_with_retry[T](
     while True:
         try:
             return fn(), attempt
-        except TransientProviderError as exc:
+        except TransientError as exc:
             if attempt > max_retries or (not retry_timeouts and isinstance(exc, ProviderTimeoutError)):
                 raise
 
-            retry_after = exc.retry_after_seconds if isinstance(exc, RateLimitError) else None
+            retry_after = exc.retry_after_seconds
             if retry_after is not None:
                 delay = retry_after
             else:

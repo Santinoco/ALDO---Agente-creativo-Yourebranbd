@@ -48,6 +48,9 @@ class ExecutionContext:
     # este pedido en la pausa. Una tool con requires_approval no corre sin esto.
     approved: bool = False
     session_ideas: tuple[Any, ...] = ()  # ideas generadas en esta sesión, para que las tools las vean
+    # Lo que la persona cambió al aprobar (solo tools con editable_on_approval).
+    # Es texto de una persona sin validar: la tool lo valida antes de usarlo.
+    approval_edits: Any = None
 
 
 class ToolCall(BaseModel):
@@ -123,6 +126,7 @@ class Tool:
         max_calls_per_run: int | None = None,
         requires_approval: bool = False,
         approval_preview: ApprovalPreview | None = None,
+        editable_on_approval: bool = False,
     ) -> None:
         # Se valida al crear la tool, cuando arranca el programa, y no al
         # ejecutarla: una tool mal configurada falla enseguida y no en medio
@@ -159,6 +163,16 @@ class Tool:
         if approval_preview is not None and not requires_approval:
             raise ValueError(f"{name}: approval_preview solo tiene sentido con requires_approval")
         self.approval_preview = approval_preview
+        # La persona puede cambiar lo que se va a ejecutar en la pausa (por
+        # ejemplo, el texto de una idea antes de guardarla). Lo recibe en
+        # context.approval_edits.
+        if editable_on_approval and not requires_approval:
+            raise ValueError(f"{name}: editable_on_approval solo tiene sentido con requires_approval")
+        self.editable_on_approval = editable_on_approval
+        # Nada se escribe en un sistema externo sin aprobación humana: una tool
+        # así sin pausa no se puede ni crear.
+        if kind in ("external_effect", "write") and not requires_approval:
+            raise ValueError(f"{name}: una tool {kind} tiene que requerir aprobación")
 
     def function_declaration(self) -> dict[str, Any]:
         """Lo que ve el modelo: nombre, descripción y schema de argumentos.
@@ -232,7 +246,8 @@ class ToolRegistry:
                 "Argumentos inválidos: " + "; ".join(_validation_summary(exc.errors(include_url=False)))
             ) from None
         preview = tool.approval_preview(args, context) if tool.approval_preview else {}
-        return {"call_id": call.id, "tool": tool.name, "arguments": args, "preview": preview}
+        return {"call_id": call.id, "tool": tool.name, "arguments": args, "preview": preview,
+                "editable": tool.editable_on_approval}
 
     def register(self, tool: Tool) -> None:
         # Dos tools con el mismo nombre: la segunda pisaría a la primera sin avisar.

@@ -103,7 +103,7 @@ def test_a_tool_that_requires_approval_pauses_the_turn_without_running(provider,
     assert outcome.reply == "Te paso el plan para aprobar."
     assert outcome.pending_approval == [{
         "call_id": "call-0", "tool": "publish", "arguments": {"item": "plan-1"},
-        "preview": {"item": "plan-1", "cliente": "acme"},
+        "preview": {"item": "plan-1", "cliente": "acme"}, "editable": False,
     }]
     assert pending_approval(graph, SESSION) == outcome.pending_approval
     assert "approval_requested" in [e.event for e in outcome.events]

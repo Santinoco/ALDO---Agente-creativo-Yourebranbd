@@ -73,6 +73,11 @@ MALFORMED_REPLY = "No pude armar bien el pedido a mis herramientas. Probá refor
 MODEL_ERROR_REPLY = "No pude responder por un problema con el modelo. Probá de nuevo en un momento."
 MAX_APPROVAL_COMMENT_CHARS = 1000
 
+# Tipos de tool que ve y puede ejecutar el agente. external_effect entra porque
+# core/tools.py no deja crear una tool así sin requires_approval: el agente
+# puede pedirla, pero no corre sin que una persona la apruebe en la pausa.
+AGENT_TOOL_KINDS: frozenset[str] = frozenset({"read", "compute", "local_write", "external_effect"})
+
 
 class ApprovalDecision(BaseModel):
     """Lo que decidió la persona sobre un pedido que requería aprobación.
@@ -83,6 +88,9 @@ class ApprovalDecision(BaseModel):
 
     approved: bool
     comment: str | None = None
+    # Al aprobar: lo que la persona cambió antes de ejecutar (aprobar modificando).
+    # Lo valida la tool, que sabe qué se puede cambiar.
+    edits: dict[str, Any] | None = None
     error: str | None = None
 
 
@@ -181,6 +189,10 @@ class NoPendingApprovalError(RuntimeError):
     """Se quiso resolver una pausa en una sesión que no está en pausa."""
 
 
+class InvalidApprovalError(ValueError):
+    """La decisión no corresponde a lo pendiente: por ejemplo, cambios a algo que no se puede modificar."""
+
+
 # Clases propias que guarda el estado, incluidas las anidadas (un Message lleva
 # ToolCall y ToolResult). Al leer un checkpoint, LangGraph solo reconstruye las
 # que están en esta lista: si la base de checkpoints se adulterara, no podría
@@ -260,7 +272,7 @@ def build_graph(
                 turn = llm.complete_turn(
                     system=system,
                     messages=state["messages"],
-                    tools=registry.function_declarations(),
+                    tools=registry.function_declarations(AGENT_TOOL_KINDS),
                     tenant=tenant,
                     run_id=run_id,
                 )
@@ -325,12 +337,12 @@ def build_graph(
                                             ok=False, error_type=result.metadata["error_type"]))
                     continue
                 # La aprobación la pone el grafo, a partir de lo que decidió la persona.
-                call_context = replace(context, approved=True)
+                call_context = replace(context, approved=True, approval_edits=decision.edits)
             # Sin decisión, una tool que requiere aprobación no corre: registry.run
             # la frena con approval_required. Es la segunda barrera.
             # registry.run nunca lanza por un error esperable: lo devuelve como
             # ToolResult(ok=False) y vuelve al modelo como resultado de la tool.
-            result = registry.run(call, call_context)
+            result = registry.run(call, call_context, AGENT_TOOL_KINDS)
             if result.ok and IDEAS_METADATA_KEY in result.metadata:
                 # Las ideas pasan al estado y salen de la metadata: el modelo ya
                 # las ve en el contenido, y guardarlas también en el historial
@@ -363,7 +375,9 @@ def build_graph(
         # Este nodo se ejecuta dos veces: al pausar y al retomar (LangGraph
         # repite el nodo pausado desde el principio). Por eso solo arma el
         # pedido, que es barato y no tiene efectos, y no ejecuta nada.
-        context = ExecutionContext(tenant=TenantContext(state["client_id"]), run_id=state["run_id"])
+        # Con las ideas de la sesión: la vista previa de guardar muestra las reales.
+        context = ExecutionContext(tenant=TenantContext(state["client_id"]), run_id=state["run_id"],
+                                   session_ideas=tuple(state.get("ideas", [])))
         decisions: dict[str, ApprovalDecision] = {}
         requests: list[dict[str, Any]] = []
         for call in state["messages"][-1].tool_calls:
@@ -379,12 +393,14 @@ def build_graph(
         # Primera vez: interrupt corta el grafo y el turno termina en pausa.
         # Al retomar: devuelve lo que mandó resume_turn.
         answer = interrupt({"requests": requests})
-        decision = ApprovalDecision(approved=bool(answer["approved"]), comment=answer.get("comment"))
+        approved, comment = bool(answer["approved"]), answer.get("comment")
+        edits = answer.get("edits") or {}  # por call_id: cada pedido, con sus cambios
         for request in requests:
-            decisions[request["call_id"]] = decision
+            decisions[request["call_id"]] = ApprovalDecision(approved=approved, comment=comment,
+                                                             edits=edits.get(request["call_id"]))
         emit(logger, "approval_resolved", run_id=context.run_id, client_id=context.tenant.client_id,
-             tools=[request["tool"] for request in requests], approved=decision.approved,
-             has_comment=decision.comment is not None)
+             tools=[request["tool"] for request in requests], approved=approved,
+             has_comment=comment is not None, edited=bool(edits))
         # La decisión de la persona cuenta como un mensaje nuevo: los pasos y los
         # topes por tool vuelven a cero. Sin esto, un solo rechazo agotaba el
         # turno y un segundo rechazo ya no podía volver a planear. Los límites
@@ -393,7 +409,7 @@ def build_graph(
         return {
             "steps": 0,
             "approvals": decisions,
-            "trace": [StepTrace(run_id=context.run_id, kind="approval", ok=decision.approved,
+            "trace": [StepTrace(run_id=context.run_id, kind="approval", ok=approved,
                                 tools_requested=[request["tool"] for request in requests])],
         }
 
@@ -543,12 +559,14 @@ def run_turn(
     return _drive(graph, session, config, previous, run_id, graph_input, start)
 
 
-def resume_turn(graph, session: AgentSession, approved: bool, comment: str | None = None) -> TurnOutcome:
+def resume_turn(graph, session: AgentSession, approved: bool, comment: str | None = None,
+                edits: dict[str, Any] | None = None) -> TurnOutcome:
     """Retoma un turno en pausa con la decisión de la persona sobre lo que había que aprobar.
 
-    Es el mismo turno (mismo run_id): sigue donde se cortó. Si se aprueba, la
-    tool corre; si se rechaza, no corre y el modelo recibe el rechazo con el
-    comentario, para corregir o preguntar.
+    Es el mismo turno (mismo run_id): sigue donde se cortó. Hay tres decisiones:
+    aprobar (la tool corre), aprobar con `edits` (corre con los cambios de la
+    persona, por call_id) o rechazar (no corre y el modelo recibe el rechazo
+    con el comentario, para corregir o preguntar).
     """
     if comment is not None:
         # Va al modelo: pasa por la misma validación que cualquier mensaje.
@@ -557,21 +575,59 @@ def resume_turn(graph, session: AgentSession, approved: bool, comment: str | Non
     snapshot = _checked_snapshot(graph, session)
     if not snapshot.interrupts:
         raise NoPendingApprovalError("la sesión no tiene una aprobación pendiente")
+    if edits:
+        # Se controla antes de retomar: con un error acá la pausa sigue igual.
+        if not approved:
+            raise InvalidApprovalError("los cambios van con la aprobación; para rechazar, dejá un comentario")
+        editable = {request["call_id"] for request in _interrupt_requests(snapshot.interrupts) or []
+                    if request.get("editable")}
+        if not set(edits) <= editable:
+            raise InvalidApprovalError("hay cambios para algo que no está pendiente o no se puede modificar")
     previous = snapshot.values
     run_id = previous["run_id"]
 
     def start() -> None:
         emit(logger, "turn_resumed", run_id=run_id, client_id=session.client_id, approved=approved,
-             has_comment=comment is not None)
+             has_comment=comment is not None, edited=bool(edits))
 
     return _drive(graph, session, config, previous, run_id,
-                  Command(resume={"approved": approved, "comment": comment}), start)
+                  Command(resume={"approved": approved, "comment": comment, "edits": edits or None}), start)
 
 
 def pending_approval(graph, session: AgentSession) -> list[dict[str, Any]] | None:
     """Lo que la sesión espera que se apruebe, o None si no está en pausa."""
     snapshot = _checked_snapshot(graph, session)
     return _interrupt_requests(snapshot.interrupts)
+
+
+def session_history(graph, session: AgentSession) -> dict[str, Any]:
+    """Lo que hace falta para volver a mostrar una conversación: mensajes, ideas y la pausa pendiente.
+
+    Sale del estado guardado en el checkpointer. Los mensajes van en orden y las
+    ideas aparecen donde las devolvió su tool. Los resultados de las tools no
+    se muestran: son para el modelo.
+    """
+    snapshot = _checked_snapshot(graph, session)
+    values = snapshot.values
+    ideas = list(values.get("ideas", []))
+    shown: set[str] = set()
+    entries: list[dict[str, Any]] = []
+    for message in values.get("messages", []):
+        if message.role == "user":
+            entries.append({"kind": "user", "text": message.text or ""})
+        elif message.role == "model" and message.text:
+            entries.append({"kind": "agent", "text": message.text})
+        elif message.role == "tool" and message.result is not None and message.result.ok:
+            # Las ideas pasaron de la metadata al estado (run_tools): se ubican
+            # buscando su id en el resultado que leyó el modelo.
+            found = [idea for idea in ideas if idea.id not in shown and idea.id in message.result.content]
+            if found:
+                shown.update(idea.id for idea in found)
+                entries.append({"kind": "ideas", "ideas": found})
+    rest = [idea for idea in ideas if idea.id not in shown]
+    if rest:
+        entries.append({"kind": "ideas", "ideas": rest})
+    return {"entries": entries, "pending_approval": _interrupt_requests(snapshot.interrupts)}
 
 
 def _config(session: AgentSession) -> dict[str, Any]:

@@ -62,7 +62,7 @@ def test_tool_outside_allowed_kinds_is_not_run():
         ran.append(1)
         return ToolResult(ok=True, content="")
 
-    result = registry_with(Tool("notion", "Guarda", "external_effect", save)).run(call("notion"), CONTEXT)
+    result = registry_with(Tool("notion", "Guarda", "external_effect", save, requires_approval=True)).run(call("notion"), CONTEXT)
 
     assert result.metadata["error_type"] == "forbidden_tool"
     assert ran == []
@@ -151,7 +151,7 @@ def test_declaration_shows_schema_without_titles():
 def test_declarations_only_include_allowed_kinds():
     registry = registry_with(
         Tool("echo", "Lee", "read", echo),
-        Tool("notion", "Guarda", "external_effect", echo),
+        Tool("notion", "Guarda", "external_effect", echo, requires_approval=True),
     )
 
     assert [d["name"] for d in registry.function_declarations()] == ["echo"]
@@ -168,6 +168,17 @@ def test_duplicate_tool_is_rejected():
 
     with pytest.raises(ValueError):
         registry.register(Tool("echo", "Otra", "read", echo))
+
+
+@pytest.mark.parametrize("kind", ["external_effect", "write"])
+def test_a_tool_that_writes_outside_cannot_skip_approval(kind):
+    with pytest.raises(ValueError, match="aprobación"):
+        Tool("notion", "Guarda", kind, echo)
+
+
+def test_editable_on_approval_needs_approval():
+    with pytest.raises(ValueError):
+        Tool("echo", "Lee", "read", echo, editable_on_approval=True)
 
 
 def test_non_idempotent_tool_cannot_retry():

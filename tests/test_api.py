@@ -11,7 +11,8 @@ from yourebrand.core.providers import Message, TurnResult
 from yourebrand.core.reliability import call_with_retry
 from yourebrand.core.tools import Tool, ToolCall, ToolRegistry, ToolResult
 from yourebrand.api.app import create_app
-from yourebrand.creative.graph import build_graph
+from yourebrand.creative.graph import build_graph, sqlite_checkpointer
+from yourebrand.creative.sessions import SessionIndex
 
 
 class ScriptedProvider:
@@ -153,3 +154,54 @@ def test_invalid_text_is_422_without_calling_model(client, provider):
 
     assert response.status_code == 422
     assert provider.calls == []
+
+
+# --- Retomar conversaciones -----------------------------------------------------
+
+
+def test_sessions_are_listed_per_client_once_they_have_a_message(client, provider):
+    first = open_session(client, "acme")
+    open_session(client, "acme")  # sin mensajes: no aparece
+    other = open_session(client, "globex")
+    provider.turns = [turn(text="Hola."), turn(text="Hola.")]
+    client.post(f"/sessions/{first}/messages", json={"text": "Necesito   ideas\npara el feed"})
+    client.post(f"/sessions/{other}/messages", json={"text": "Otra marca"})
+
+    listed = client.get("/sessions", params={"client_id": "acme"}).json()
+    assert [(s["thread_id"], s["title"]) for s in listed] == [(first, "Necesito ideas para el feed")]
+    assert [s["thread_id"] for s in client.get("/sessions", params={"client_id": "globex"}).json()] == [other]
+    assert client.get("/sessions", params={"client_id": "../acme"}).status_code == 422
+
+
+def test_the_history_shows_messages_in_order(client, provider):
+    thread = open_session(client)
+    provider.turns = [turn(text="Primera respuesta."), turn(text="Segunda respuesta.")]
+    client.post(f"/sessions/{thread}/messages", json={"text": "uno"})
+    client.post(f"/sessions/{thread}/messages", json={"text": "dos"})
+
+    history = client.get(f"/sessions/{thread}").json()
+    assert history["client_id"] == "acme" and history["pending_approval"] is None
+    assert [(e["kind"], e["text"]) for e in history["entries"]] == [
+        ("user", "uno"), ("agent", "Primera respuesta."), ("user", "dos"), ("agent", "Segunda respuesta.")]
+    assert client.get(f"/sessions/{'f' * 32}").status_code == 404
+
+
+def test_a_restart_keeps_sessions_listed_and_reachable(data_dir, provider, tmp_path):
+    registry = ToolRegistry()
+    registry.register(Tool("echo", "Devuelve eco", "read", lambda args, ctx: ToolResult(ok=True, content="eco")))
+    path = tmp_path / "state.sqlite"
+
+    def app():
+        checkpointer, index = sqlite_checkpointer(path), SessionIndex(path)
+        return TestClient(create_app(build_graph(registry, checkpointer=checkpointer), index)), checkpointer, index
+
+    before, checkpointer, index = app()
+    thread = open_session(before)
+    provider.turns = [turn(text="Anotado.")]
+    before.post(f"/sessions/{thread}/messages", json={"text": "recordá esto"})
+    checkpointer.conn.close(), index.close()
+
+    after, checkpointer, index = app()  # proceso nuevo: nada en memoria
+    assert [s["thread_id"] for s in after.get("/sessions", params={"client_id": "acme"}).json()] == [thread]
+    assert after.get(f"/sessions/{thread}").json()["entries"][0]["text"] == "recordá esto"
+    checkpointer.conn.close(), index.close()

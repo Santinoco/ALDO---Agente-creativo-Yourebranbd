@@ -33,6 +33,7 @@
   select {
     padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
   }
+  #history { max-width: 240px; text-overflow: ellipsis; }
   button {
     padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); cursor: pointer;
   }
@@ -113,6 +114,12 @@
   .card .resolved { font-size: 14px; color: var(--muted); }
   .card video { display: block; width: 100%; max-width: 320px; max-height: 70vh; border-radius: 10px; background: #000; margin: 6px 0 8px; }
   .card pre { font: 12px var(--mono); white-space: pre-wrap; margin: 0 0 10px; }
+  .card .idea-edit { border-top: 1px solid var(--line); padding: 10px 0 4px; }
+  .card .idea-edit label { display: block; color: var(--muted); font-size: 12px; margin: 6px 0 2px; }
+  .card .idea-edit input, .card .idea-edit textarea { width: 100%; box-sizing: border-box; font: inherit; color: inherit;
+    background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin: 0; }
+  .card .idea-edit textarea { height: 56px; }
+  .card .idea-edit .edited { border-color: var(--warn); }
 
   @media (max-width: 900px) {
     .app { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) 40vh; }
@@ -127,6 +134,7 @@
       <h1>Agente Creativo <span>· Yourebrand</span></h1>
       <label for="client" class="visually-hidden" hidden>Cliente</label>
       <select id="client" aria-label="Cliente"></select>
+      <select id="history" aria-label="Conversaciones anteriores"><option value="">Conversaciones anteriores</option></select>
       <button id="new-session" type="button">Nueva conversación</button>
     </header>
     <div class="messages" id="messages">
@@ -229,6 +237,11 @@ const ERROR_LABELS = {
   rejected_by_user: "La persona lo rechazó",
   approval_required: "Faltaba la aprobación de una persona",
   invalid_approval_request: "Pedido inválido: no había nada que aprobar",
+  invalid_edits: "Los cambios de la persona no son válidos: no se guardó nada",
+  unknown_idea: "Esa idea no existe en esta conversación",
+  NotionConfigurationError: "Notion mal configurado (clave, base o permisos)",
+  NotionRequestError: "Notion rechazó el pedido (revisá las columnas de la base)",
+  TransientNotionError: "Falla temporal de Notion",
   unknown_plan: "El plan pedido no existe",
 };
 const errorLabel = (type) => ERROR_LABELS[type] ?? type ?? "error desconocido";
@@ -400,6 +413,78 @@ async function api(path, body) {
   throw new ApiError(message, { status, detail });
 }
 
+// --- Conversaciones anteriores ------------------------------------------------
+
+// La última conversación de cada cliente, en este navegador: al recargar la
+// página se vuelve a ella. Es una comodidad; si el navegador no deja guardar,
+// se abre una conversación nueva y listo.
+const LAST_SESSION_KEY = (clientId) => `yourebrand.lastSession.${clientId}`;
+function rememberSession(clientId, threadId) {
+  try { localStorage.setItem(LAST_SESSION_KEY(clientId), threadId); } catch { /* sin almacenamiento */ }
+}
+function rememberedSession(clientId) {
+  try { return localStorage.getItem(LAST_SESSION_KEY(clientId)); } catch { return null; }
+}
+
+const formatWhen = (iso) => new Date(iso).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+async function refreshHistory() {
+  const clientId = $("client").value;
+  if (!clientId) return;
+  const sessions = await api(`/sessions?client_id=${encodeURIComponent(clientId)}`);
+  $("history").innerHTML = `<option value="">Conversaciones anteriores (${sessions.length})</option>` +
+    sessions.map((s) => `<option value="${escapeHtml(s.thread_id)}"${s.thread_id === state.threadId ? " selected" : ""}>` +
+      `${escapeHtml(formatWhen(s.updated_at))} · ${escapeHtml(s.title)}</option>`).join("");
+}
+
+// Vuelve a mostrar una conversación guardada y sigue desde ahí, incluida la
+// pausa si quedó una pendiente. La traza de los turnos anteriores no se guarda.
+async function openSession(threadId) {
+  if (state.opening || state.busy) return;
+  state.opening = true;
+  refreshControls();
+  let data;
+  try {
+    data = await api(`/sessions/${encodeURIComponent(threadId)}`);
+  } finally {
+    state.opening = false;
+    refreshControls();
+  }
+  state.threadId = data.thread_id;
+  $("client").value = data.client_id;  // la conversación manda: es la de ese cliente
+  state.turn = 0;
+  state.paused = false;
+  state.pendingVideos = [];
+  renderAttachments();
+  $("messages").innerHTML = "";
+  $("traces").innerHTML = "";
+  addMessage("notice", `Retomaste una conversación con ${data.client_id}. La traza de los turnos anteriores no se muestra.`);
+  for (const entry of data.entries) {
+    if (entry.kind === "user") addMessage("user", entry.text);
+    else if (entry.kind === "agent") addMessage("agent", entry.text, { markdown: true });
+    else if (entry.kind === "ideas") addIdeas(entry.ideas);
+  }
+  if (data.pending_approval) addApprovalCard(data.pending_approval);
+  rememberSession(data.client_id, data.thread_id);
+  await refreshHistory();
+  if (!state.paused) $("text").focus();
+}
+
+// Al elegir un cliente: su última conversación si existe, si no una nueva.
+async function openClient() {
+  const clientId = $("client").value;
+  const last = rememberedSession(clientId);
+  if (last) {
+    try {
+      await openSession(last);
+      return;
+    } catch {
+      // Ya no existe (por ejemplo, se borró el archivo de sesiones): se abre una nueva.
+    }
+  }
+  await newSession();
+}
+
 // keepChat: abre la sesión sin borrar lo que se ve (cuando se perdió la anterior
 // y conviene que la persona siga viendo lo que había pedido).
 async function newSession({ keepChat = false } = {}) {
@@ -417,6 +502,7 @@ async function newSession({ keepChat = false } = {}) {
     refreshControls();
   }
   state.threadId = session.thread_id;
+  rememberSession(session.client_id, session.thread_id);
   state.turn = 0;
   state.paused = false;
   // Los videos se guardan por cliente: los pendientes no pasan a otra conversación.
@@ -428,6 +514,7 @@ async function newSession({ keepChat = false } = {}) {
     $("messages").innerHTML = `<div class="empty" id="empty">Conversación nueva con <strong>${escapeHtml(clientId)}</strong>. Pedile ideas al agente.</div>`;
     $("traces").innerHTML = "";
   }
+  refreshHistory().catch(() => {});  // la lista es una ayuda: si falla, se sigue igual
   $("text").focus();
 }
 
@@ -444,9 +531,10 @@ function refreshControls() {
   const switching = state.busy || state.uploading || state.opening;
   $("new-session").disabled = switching;
   $("client").disabled = switching;
+  $("history").disabled = switching;
   $("send").disabled = blocked || state.uploading;
   $("text").disabled = blocked;
-  $("text").placeholder = state.paused ? "Primero aprobá o rechazá el plan de arriba…" : "Escribí tu pedido…";
+  $("text").placeholder = state.paused ? "Primero aprobá o rechazá lo de arriba…" : "Escribí tu pedido…";
   $("video-input").disabled = blocked || state.uploading;
   document.querySelector(".attach").classList.toggle("disabled", blocked || state.uploading);
   for (const button of document.querySelectorAll(".card.approval button")) button.disabled = state.busy;
@@ -474,39 +562,93 @@ function planHtml(plan) {
     ${plan.advertencias?.length ? `<ul class="warnings">${plan.advertencias.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul>` : ""}`;
 }
 
+// Vista previa de save_ideas_to_notion: cada idea con sus campos editables.
+// Lo que la persona cambia se manda como `edits`; lo que no toca, no viaja.
+const IDEA_FIELDS = [
+  ["title", "Título", "input", 200], ["format", "Formato", "input", 100], ["pillar", "Pilar", "input", 200],
+  ["description", "Descripción", "textarea", 2000], ["rationale", "Por qué encaja", "textarea", 1000],
+];
+
+function ideaEditHtml(request) {
+  const editable = new Set(request.preview.editable_fields ?? []);
+  return request.preview.ideas.map((idea) => `
+    <div class="idea-edit" data-call="${escapeHtml(request.call_id)}" data-idea="${escapeHtml(idea.id)}">
+      <p class="sub">${code(idea.id)} · ${idea.content_type === "ugc" ? "UGC" : "Diseño"}${idea.refined_from ? ` · ajuste de ${code(idea.refined_from)}` : ""}</p>
+      ${IDEA_FIELDS.filter(([field]) => editable.has(field)).map(([field, label, tag, max]) => {
+        const value = escapeHtml(idea[field] ?? "");
+        const id = `edit-${escapeHtml(request.call_id)}-${escapeHtml(idea.id)}-${field}`;
+        return `<label for="${id}">${label}</label>` + (tag === "input"
+          ? `<input id="${id}" data-field="${field}" maxlength="${max}" value="${value}">`
+          : `<textarea id="${id}" data-field="${field}" maxlength="${max}">${value}</textarea>`);
+      }).join("")}
+    </div>`).join("");
+}
+
+// Cambios de la persona, por pedido y por idea: solo los campos que difieren del original.
+function collectEdits(card, requests) {
+  const originals = new Map();
+  for (const r of requests) for (const idea of r.preview?.ideas ?? []) originals.set(`${r.call_id}|${idea.id}`, idea);
+  const edits = {};
+  for (const box of card.querySelectorAll(".idea-edit")) {
+    const original = originals.get(`${box.dataset.call}|${box.dataset.idea}`);
+    for (const input of box.querySelectorAll("[data-field]")) {
+      const value = input.value.trim();
+      if (value === (original[input.dataset.field] ?? "").trim()) continue;
+      ((edits[box.dataset.call] ??= {})[box.dataset.idea] ??= {})[input.dataset.field] = value;
+    }
+  }
+  return Object.keys(edits).length ? edits : null;
+}
+
 function addApprovalCard(requests) {
   state.paused = true;
   const card = document.createElement("div");
   card.className = "card approval";
   const isRender = requests.every((r) => r.tool === "render_video");
+  const isSave = requests.every((r) => r.tool === "save_ideas_to_notion");
+  const title = isRender ? "Aprobá el plan de edición" : isSave ? "Aprobá qué se guarda en Notion" : "Aprobá lo que va a hacer el agente";
+  const hint = isSave ? "Podés corregir cualquier campo antes de guardar: se guarda lo que quede acá." : "";
   card.innerHTML = `
-    <h3>${isRender ? "Aprobá el plan de edición" : "Aprobá lo que va a hacer el agente"}</h3>
-    <p class="sub">El agente está en pausa: no se ejecuta nada hasta que decidas.</p>
+    <h3>${title}</h3>
+    <p class="sub">El agente está en pausa: no se ejecuta nada hasta que decidas. ${hint}</p>
     ${requests.map((r) => r.tool === "render_video" ? planHtml(r.preview)
+      : r.tool === "save_ideas_to_notion" ? ideaEditHtml(r)
       : `<p>${code(r.tool)}</p><pre>${escapeHtml(JSON.stringify(r.preview ?? r.arguments, null, 2))}</pre>`).join("")}
-    <label class="sub" for="approval-comment">Si lo rechazás, contale al agente qué cambiar:</label>
-    <textarea id="approval-comment" placeholder="Por ejemplo: empezá por la parte del precio y sacá el último tramo"></textarea>
+    <label class="sub approval-comment-label" for="approval-comment-${state.turn}">Si lo rechazás, contale al agente qué cambiar:</label>
+    <textarea class="approval-comment" id="approval-comment-${state.turn}" placeholder="${isSave
+      ? "Por ejemplo: guardá solo la primera" : "Por ejemplo: empezá por la parte del precio y sacá el último tramo"}"></textarea>
     <div class="actions">
-      <button class="primary" type="button" data-decision="approve">${isRender ? "Aprobar y renderizar" : "Aprobar"}</button>
+      <button class="primary" type="button" data-decision="approve">${isRender ? "Aprobar y renderizar" : isSave ? "Guardar en Notion" : "Aprobar"}</button>
       <button type="button" data-decision="reject">Rechazar</button>
     </div>`;
+  // Un campo cambiado queda marcado: la persona ve qué va a modificar.
+  card.addEventListener("input", (event) => {
+    const box = event.target.closest(".idea-edit");
+    if (!box) return;
+    const request = requests.find((r) => r.call_id === box.dataset.call);
+    const original = request.preview.ideas.find((i) => i.id === box.dataset.idea);
+    event.target.classList.toggle("edited", event.target.value.trim() !== (original[event.target.dataset.field] ?? "").trim());
+  });
   card.addEventListener("click", (event) => {
     const decision = event.target.dataset?.decision;
     if (!decision || state.busy) return;
-    const comment = card.querySelector("textarea").value.trim();
-    resolveApproval(card, decision === "approve", comment);
+    const comment = card.querySelector(".approval-comment").value.trim();
+    const edits = decision === "approve" ? collectEdits(card, requests) : null;
+    resolveApproval(card, decision === "approve", comment, edits);
   });
   addToChat(card);
   refreshControls();
 }
 
-async function resolveApproval(card, approved, comment) {
-  const ok = await runTurn(`/sessions/${state.threadId}/approval`, { approved, comment: comment || null });
+async function resolveApproval(card, approved, comment, edits) {
+  const ok = await runTurn(`/sessions/${state.threadId}/approval`, { approved, comment: comment || null, edits });
   if (!ok) return;  // la tarjeta queda para volver a intentarlo
-  card.querySelector("textarea").remove();
-  card.querySelector("label").remove();
+  card.querySelector(".approval-comment").remove();
+  card.querySelector(".approval-comment-label").remove();
+  for (const input of card.querySelectorAll(".idea-edit [data-field]")) input.disabled = true;
+  const changed = edits ? Object.values(edits).reduce((n, byIdea) => n + Object.keys(byIdea).length, 0) : 0;
   card.querySelector(".actions").outerHTML = `<p class="resolved">${approved ? "✓ Aprobado" : "✗ Rechazado"}` +
-    `${comment ? `: «${escapeHtml(comment)}»` : ""}</p>`;
+    `${changed ? ` con cambios en ${changed} idea(s)` : ""}${comment ? `: «${escapeHtml(comment)}»` : ""}</p>`;
   card.classList.remove("approval");
 }
 
@@ -579,6 +721,7 @@ async function runTurn(path, body, { onError } = {}) {
     addTrace(state.turn, data, performance.now() - started);
     for (const render of data.renders ?? []) addRenderCard(render);
     if (data.pending_approval) addApprovalCard(data.pending_approval);
+    refreshHistory().catch(() => {});  // el primer mensaje le da título a la conversación
     return true;
   } catch (error) {
     if (onError) await onError(error);
@@ -681,10 +824,10 @@ async function send(event) {
       state.pendingVideos = videos;
       renderAttachments();
       if (error.status === 404 && error.detail === "sesión desconocida") {
-        // Las sesiones viven en la memoria del servidor (hasta la iteración 3):
-        // si se reinició, esta conversación ya no existe allá.
-        addMessage("notice", "El servidor se reinició y esta conversación se perdió: las sesiones todavía " +
-          "viven en memoria. Se abrió una nueva; reenviá tu mensaje cuando quieras.");
+        // Las sesiones sobreviven a un reinicio (SQLite): esto pasa solo si se
+        // borró el archivo de sesiones del servidor.
+        addMessage("notice", "Esta conversación ya no existe en el servidor. Se abrió una nueva; " +
+          "reenviá tu mensaje cuando quieras.");
         await newSession({ keepChat: true }).catch((e) => addMessage("error", e.message));
       } else {
         addMessage("error", `No se pudo enviar el mensaje. ${error.message}`);
@@ -707,13 +850,16 @@ $("text").addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); $("composer").requestSubmit(); }
 });
 $("new-session").addEventListener("click", () => newSession().catch((e) => addMessage("error", e.message)));
-$("client").addEventListener("change", () => newSession().catch((e) => addMessage("error", e.message)));
+$("client").addEventListener("change", () => openClient().catch((e) => addMessage("error", e.message)));
+$("history").addEventListener("change", (event) => {
+  if (event.target.value) openSession(event.target.value).catch((e) => addMessage("error", e.message));
+});
 
 (async () => {
   try {
     const clients = await api("/clients");
     $("client").innerHTML = clients.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
-    if (clients.length) await newSession();
+    if (clients.length) await openClient();
     else addMessage("error", "No hay clientes cargados: falta al menos una carpeta en data/ con su brand.md.");
   } catch (error) {
     addMessage("error", `No se pudo cargar la lista de clientes. ${error.message}`);
