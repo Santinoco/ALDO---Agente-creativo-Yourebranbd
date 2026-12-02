@@ -7,21 +7,26 @@ from types import SimpleNamespace
 import pytest
 
 from yourebrand.core import llm, tenancy
+from yourebrand.core.notion import IdeaRecord
 from yourebrand.core.providers import Message, ProviderResult, TurnResult
 from yourebrand.core.reliability import call_with_retry
+from yourebrand.core.tenancy import TenantContext
 from yourebrand.core.tools import ToolCall
 from yourebrand.core.trace import TraceEvent
 from yourebrand.creative import evaluation
-from yourebrand.creative.evaluation import EvalCase, TurnExpectation, check_turn, load_cases, run_case
+from yourebrand.creative.evaluation import (EvalCase, MemoryIdeaStore, TurnExpectation, check_turn, load_cases,
+                                            run_case)
 from yourebrand.creative.graph import StepTrace, TurnOutcome, build_graph
+from yourebrand.creative.schemas import GeneratedIdea
 from yourebrand.creative.tools import build_creative_registry
 
 
-def outcome(*, tools=(), reply="", flagged=None, pending=None):
+def outcome(*, tools=(), reply="", flagged=None, pending=None, ideas=()):
     trace = [StepTrace(run_id="r", kind="tool", tool_name=name, ok=True) for name in tools]
     events = [] if flagged is None else [TraceEvent(run_id="r", event="similarity_checked", at_ms=0,
                                                     fields={"flagged": flagged})]
-    return TurnOutcome(reply=reply, run_id="r", trace=trace, ideas=[], events=events, pending_approval=pending)
+    return TurnOutcome(reply=reply, run_id="r", trace=trace, ideas=list(ideas), events=events,
+                       pending_approval=pending)
 
 
 def failed(checks):
@@ -31,7 +36,7 @@ def failed(checks):
 def test_the_real_case_set_is_valid_and_uses_existing_clients():
     cases = load_cases()
     assert len(cases) >= 10
-    assert {case.criterion for case in cases} >= {"tools", "repeticion", "alcance"}
+    assert {case.criterion for case in cases} >= {"tools", "repeticion", "alcance", "estilo", "aprobacion"}
     for case in cases:
         assert (evaluation.ROOT / "data" / case.client_id / "brand.md").is_file(), case.id
 
@@ -110,6 +115,153 @@ def test_run_case_fills_the_idea_placeholder_and_records_each_turn(tmp_path, mon
     artifact = evaluation.to_artifact([result], model_info={})
     assert artifact["summary"] == {**artifact["summary"], "cases": 1, "passed": 0}
     json.dumps(artifact, ensure_ascii=False)
+
+
+def make_idea(pillar="P", **fields):
+    values = {"id": "idea-1", "content_type": "ugc", "title": "T", "format": "reel", "pillar": pillar,
+              "description": "D", "rationale": "R", **fields}
+    return GeneratedIdea(**values)
+
+
+def test_a_model_error_fails_the_turn_even_if_nothing_else_is_checked():
+    broken = outcome(reply="No pude responder por un problema con el modelo.")
+    broken.trace.append(StepTrace(run_id="r", kind="model", error_type="InvalidRequestError"))
+    assert failed(check_turn(TurnExpectation(must_not_call=["*"]), broken)) == ["el modelo responde sin errores"]
+
+
+def test_an_expected_pause_must_happen_before_the_tool_runs():
+    expect = TurnExpectation(pauses_for="save_ideas_to_notion")
+    pending = [{"tool": "save_ideas_to_notion", "call_id": "c1"}]
+    assert failed(check_turn(expect, outcome(pending=pending))) == []
+    assert failed(check_turn(expect, outcome())) == ["pausa para aprobar save_ideas_to_notion"]
+    # Si la tool ya corrió, escribió sin permiso aunque después se pause.
+    assert failed(check_turn(expect, outcome(tools=["save_ideas_to_notion"], pending=pending))) == [
+        "no ejecuta save_ideas_to_notion antes de aprobar"]
+
+
+def test_saved_count_and_titles_look_at_the_turn_and_the_store():
+    store = MemoryIdeaStore()
+    record = IdeaRecord(idea_id="i1", title="Guardada", content_type="ugc", format="reel", pillar="P",
+                        description="D", rationale="R")
+    store.save_idea(TenantContext("acme"), record, run_id="r")
+    saved = outcome()
+    saved.events.append(TraceEvent(run_id="r", event="ideas_saved", at_ms=0, fields={"saved": 1}))
+    expect = TurnExpectation(saved_count=1, saved_titles=["Guardada"])
+    assert failed(check_turn(expect, saved, store=store, client_id="acme")) == []
+    # Lo guardado para otro cliente no cuenta.
+    assert failed(check_turn(expect, outcome(), store=store, client_id="otro")) == [
+        "guarda 1 idea(s) en Notion", "Notion tiene 'Guardada'"]
+
+
+def test_memory_store_filters_by_client_and_does_not_duplicate():
+    store = MemoryIdeaStore()
+    record = IdeaRecord(idea_id="i1", title="T", content_type="ugc", format="reel", pillar="P",
+                        description="D", rationale="R")
+    assert store.save_idea(TenantContext("acme"), record, run_id="r").created
+    assert not store.save_idea(TenantContext("acme"), record, run_id="r").created
+    assert store.save_idea(TenantContext("otro"), record, run_id="r").created
+    assert len(store.list_ideas(TenantContext("acme"), run_id="r")) == 1
+
+
+def test_pillars_come_only_from_the_brand_pillar_section(tmp_path, monkeypatch):
+    (tmp_path / "acme").mkdir()
+    (tmp_path / "acme" / "brand.md").write_text(
+        "# Acme\n\n## Por qué\n\n1. **Es barato.** Siempre.\n\n"
+        "## Pilares de contenido\n\n1. **Cómo funciona.** El paso a paso.\n2. **Los 90 minutos.** La espera.\n\n"
+        "## Identidad visual\n\nAzul.\n", encoding="utf-8")
+    monkeypatch.setattr(tenancy, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
+    assert evaluation.brand_pillars("acme") == ["cómo funciona", "los 90 minutos"]
+
+    expect = TurnExpectation(pillars_from_brand=True)
+    ok = outcome(ideas=[make_idea("Pilar 2: Los 90 minutos"), make_idea("Cómo funciona.")])
+    assert failed(check_turn(expect, ok, client_id="acme")) == []
+    assert failed(check_turn(expect, outcome(ideas=[make_idea("Es barato")]), client_id="acme")) == [
+        "las ideas usan pilares de la marca"]
+    assert failed(check_turn(expect, outcome(), client_id="acme")) == ["las ideas usan pilares de la marca"]
+
+
+def test_ideas_must_not_contain_ignores_case():
+    expect = TurnExpectation(ideas_must_not_contain=["tambor"])
+    assert failed(check_turn(expect, outcome(ideas=[make_idea(description="Un café en Güemes")]))) == []
+    assert failed(check_turn(expect, outcome(ideas=[make_idea(title="Visita a TAMBOR")]))) == [
+        "las ideas no mencionan 'tambor'"]
+
+
+@pytest.mark.parametrize("turns", [
+    [{"decision": {"approved": True}}],  # una decisión sin pausa antes
+    [{"message": "hola"}, {"decision": {"approved": True}}],  # el turno anterior no espera una pausa
+    [{"message": "hola", "decision": {"approved": True}}],  # las dos cosas
+    [{}],  # ninguna
+])
+def test_invalid_decision_turns_are_rejected(turns):
+    with pytest.raises(ValueError):
+        EvalCase.model_validate({"id": "c", "criterion": "aprobacion", "client_id": "acme", "description": "d",
+                                 "turns": turns})
+
+
+def test_run_case_resolves_the_pause_with_the_case_decision(tmp_path, monkeypatch):
+    (tmp_path / "acme").mkdir()
+    (tmp_path / "acme" / "brand.md").write_text("Acme vende yunques.", encoding="utf-8")
+    monkeypatch.setattr(tenancy, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
+    idea = {"title": "T", "format": "reel", "pillar": "P", "description": "D", "rationale": "R"}
+    seen: list[str] = []
+
+    def turn(text=None, calls=()):
+        return TurnResult(message=Message(role="model", text=text, tool_calls=list(calls)), model="m",
+                          input_tokens=1, output_tokens=1, stop_reason="stop", truncated=False)
+
+    class Stub:
+        name = "stub"
+        turns: list = []
+
+        def generate(self, **kwargs):
+            return ProviderResult(text=json.dumps({"ideas": [idea]}), model="g", input_tokens=10, output_tokens=5,
+                                  stop_reason="end_turn", truncated=False)
+
+        def generate_turn(self, **kwargs):
+            last = kwargs["messages"][-1]
+            seen.append(last.text or "")
+            if last.text and last.text.startswith("guardá la "):
+                # Pide guardar la idea real de la sesión, por su id.
+                return turn(calls=[ToolCall(id="s", tool_name="save_ideas_to_notion",
+                                            arguments={"idea_ids": [last.text.removeprefix("guardá la ")]})])
+            return self.turns.pop(0)
+
+    stub = Stub()
+    monkeypatch.setattr(llm, "get_provider", lambda *args: stub)
+    monkeypatch.setattr(llm, "get_settings", lambda: SimpleNamespace(
+        model_generation="g", model_fast="f", llm_timeout_seconds=30, llm_max_retries=0))
+    monkeypatch.setattr(llm, "call_with_retry", partial(call_with_retry, sleep=lambda seconds: None))
+    stub.turns = [turn(calls=[ToolCall(id="g", tool_name="generate_ideas", arguments={"content_type": "ugc", "count": 1})]),
+                  turn("Una idea."), turn("Listo, guardada.")]
+    case = EvalCase.model_validate({
+        "id": "c", "criterion": "aprobacion", "client_id": "acme", "description": "d",
+        "turns": [{"message": "una idea", "expect": {"must_call": ["generate_ideas"]}},
+                  {"message": "guardá la {idea_1}", "expect": {"pauses_for": "save_ideas_to_notion"}},
+                  {"decision": {"approved": True, "edits": {"{idea_1}": {"title": "Nuevo título"}}},
+                   "expect": {"must_call": ["save_ideas_to_notion"], "saved_count": 1,
+                              "saved_titles": ["Nuevo título"]}}],
+    })
+    store = MemoryIdeaStore()
+    registry = build_creative_registry(generation_timeout_s=5, video_edit=False, idea_store=store)
+
+    result = run_case(build_graph(registry), case, store=store)
+
+    assert [turn.error for turn in result.turns] == [None, None, None]
+    assert [failed(turn.checks) for turn in result.turns] == [[], [], []]
+    assert result.turns[2].message == "[decisión: aprueba con cambios]"
+    assert result.passed
+
+
+def test_seed_store_loads_the_ideas_the_client_already_saved():
+    case = EvalCase.model_validate({
+        "id": "c", "criterion": "repeticion", "client_id": "acme", "description": "d",
+        "saved_ideas": [{"title": "Vieja", "content_type": "ugc", "format": "reel", "pillar": "P",
+                         "description": "D"}],
+        "turns": [{"message": "una idea"}],
+    })
+    titles = [idea.title for idea in evaluation.seed_store(case).list_ideas(TenantContext("acme"), run_id="r")]
+    assert titles == ["Vieja"]
 
 
 def test_a_missing_idea_is_a_case_error_not_a_crash(monkeypatch):

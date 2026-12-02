@@ -163,8 +163,8 @@ class TurnOutcome:
 
     @property
     def tools_called(self) -> list[str]:
-        """Tools que se ejecutaron en el turno, en orden."""
-        return [step.tool_name for step in self.trace if step.kind == "tool" and step.tool_name]
+        """Tools que se ejecutaron en el turno, en orden. Un pedido que la persona rechazó no cuenta."""
+        return _executed_tools(self.trace)
 
     @property
     def input_tokens(self) -> int:
@@ -201,6 +201,15 @@ class InvalidApprovalError(ValueError):
 CHECKPOINT_TYPES: tuple[type, ...] = (
     Message, ToolCall, ToolResult, StepTrace, GeneratedIdea, VideoRef, ApprovalDecision,
 )
+
+
+# Pedidos que quedan en la traza (el modelo los hizo) pero no corrieron por la decisión de la persona.
+NOT_EXECUTED_ERROR_TYPES = frozenset({"rejected_by_user", "invalid_approval_request"})
+
+
+def _executed_tools(trace: list["StepTrace"]) -> list[str]:
+    return [step.tool_name for step in trace
+            if step.kind == "tool" and step.tool_name and step.error_type not in NOT_EXECUTED_ERROR_TYPES]
 
 
 def _rejection_result(tool_name: str, decision: ApprovalDecision) -> ToolResult:
@@ -685,7 +694,7 @@ def _drive(graph, session: AgentSession, config, previous: dict[str, Any], run_i
             run_id=run_id,
             client_id=session.client_id,
             steps=final["steps"],
-            tools_called=[step.tool_name for step in trace if step.kind == "tool" and step.tool_name],
+            tools_called=_executed_tools(trace),
             ideas_added=len(ideas),
             input_tokens=sum(step.input_tokens for step in trace),
             output_tokens=sum(step.output_tokens for step in trace),

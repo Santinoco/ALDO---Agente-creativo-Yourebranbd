@@ -3,12 +3,17 @@
 Uso: python -m yourebrand.creative.evaluation [--case ID ...]
 
 Los casos viven en `evals/cases.json`, editables sin tocar código. Cada caso es
-una conversación de uno o más mensajes con lo que se espera de cada turno: qué
-tools tiene que usar o evitar, si tiene que marcar una idea como repetida y
-cómo tiene que ser la respuesta. Las verificaciones son deterministas: miran la
+una conversación de uno o más turnos con lo que se espera de cada uno: qué
+tools tiene que usar o evitar, si tiene que marcar una idea como repetida, si
+tiene que pausarse a pedir aprobación y cómo tiene que ser la respuesta. Un
+turno es un mensaje o la decisión de la persona sobre una pausa (aprobar,
+aprobar modificando o rechazar). Las verificaciones son deterministas: miran la
 traza del turno, no la opinión de otro modelo (eso queda fuera del TFI).
 
-Hace llamadas reales al modelo de `.env`. El resultado queda en `artifacts/`.
+Hace llamadas reales al modelo de `.env`. Notion no: cada caso usa una base en
+memoria (`MemoryIdeaStore`), así la evaluación no ensucia la base del equipo,
+no depende de sus credenciales y cada caso arranca con lo que declara en
+`saved_ideas`. El resultado queda en `artifacts/`.
 """
 
 import argparse
@@ -23,9 +28,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from yourebrand.creative.graph import AgentSession, TurnOutcome, build_graph, run_turn
+from yourebrand.core.notion import IdeaRecord, SavedIdea
+from yourebrand.core.tenancy import TenantContext
+from yourebrand.creative.context import load_brand
+from yourebrand.creative.graph import AgentSession, TurnOutcome, build_graph, resume_turn, run_turn
+from yourebrand.creative.schemas import GeneratedIdea
 from yourebrand.creative.tools import build_creative_registry
 
 logger = logging.getLogger(__name__)
@@ -38,6 +47,9 @@ Criterion = Literal["tools", "repeticion", "alcance", "estilo", "aprobacion"]
 ANY_TOOL = "*"
 # "{idea_1}" en un mensaje se reemplaza por el id de la primera idea generada en la conversación.
 _IDEA_PLACEHOLDER = re.compile(r"\{idea_(\d+)\}")
+# Pilares en brand.md: la sección "## Pilares de contenido", con "1. **Cómo funciona.** El paso a paso...".
+_PILLARS_SECTION = re.compile(r"^##\s+Pilares de contenido\s*$(.*?)(?=^##\s|\Z)", re.MULTILINE | re.DOTALL)
+_BRAND_PILLAR = re.compile(r"^\s*\d+\.\s+\*\*(.+?)\*\*", re.MULTILINE)
 MAX_REPLY_IN_ARTIFACT = 1500
 
 
@@ -52,13 +64,52 @@ class TurnExpectation(BaseModel):
     reply_must_not_contain: list[str] = Field(default_factory=list)
     reply_min_chars: int | None = None
     reply_max_chars: int | None = None
+    # El turno termina en pausa pidiendo aprobación para esta tool, que todavía no corrió.
+    # Sin esto, cualquier pausa es una falla: el agente decidió escribir algo sin que se lo pidieran.
+    pauses_for: str | None = None
+    saved_count: int | None = None  # ideas que se guardaron en Notion durante el turno
+    saved_titles: list[str] = Field(default_factory=list)  # títulos que tiene que haber en Notion después del turno
+    pillars_from_brand: bool = False  # cada idea del turno responde a un pilar del brand.md del cliente
+    ideas_must_not_contain: list[str] = Field(default_factory=list)  # sin distinguir mayúsculas
+
+
+class ApprovalStep(BaseModel):
+    """La decisión de la persona sobre la pausa pendiente. Los cambios van por id de idea ("{idea_1}" vale)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    approved: bool
+    comment: str | None = None
+    edits: dict[str, dict[str, str]] | None = None
 
 
 class EvalTurn(BaseModel):
+    """Un turno: un mensaje de la persona o su decisión sobre la pausa del turno anterior."""
+
     model_config = ConfigDict(extra="forbid")
 
-    message: str
+    message: str | None = None
+    decision: ApprovalStep | None = None
     expect: TurnExpectation = Field(default_factory=TurnExpectation)
+
+    @model_validator(mode="after")
+    def _message_or_decision(self) -> "EvalTurn":
+        if (self.message is None) == (self.decision is None):
+            raise ValueError("cada turno es un mensaje o una decisión, no las dos cosas ni ninguna")
+        return self
+
+
+class SeedIdea(BaseModel):
+    """Una idea que el cliente ya tiene guardada en Notion al empezar el caso."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    content_type: Literal["ugc", "design"]
+    format: str
+    pillar: str
+    description: str
+    rationale: str = "Guardada antes de la conversación."
 
 
 class EvalCase(BaseModel):
@@ -68,7 +119,37 @@ class EvalCase(BaseModel):
     criterion: Criterion
     client_id: str
     description: str
+    saved_ideas: list[SeedIdea] = Field(default_factory=list)
     turns: list[EvalTurn] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _decisions_follow_a_pause(self) -> "EvalCase":
+        if self.turns[0].decision is not None:
+            raise ValueError(f"{self.id}: el primer turno tiene que ser un mensaje")
+        for previous, turn in zip(self.turns, self.turns[1:]):
+            if turn.decision is not None and previous.expect.pauses_for is None:
+                raise ValueError(f"{self.id}: una decisión tiene que seguir a un turno que espera una pausa")
+        return self
+
+
+class MemoryIdeaStore:
+    """Base de ideas en memoria con la misma interfaz que `NotionIdeaStore`, solo para la evaluación.
+
+    Filtra por cliente igual que la real, y guardar es idempotente por id de
+    idea, como en Notion.
+    """
+
+    def __init__(self) -> None:
+        self._ideas: dict[tuple[str, str], IdeaRecord] = {}
+
+    def list_ideas(self, tenant: TenantContext, *, run_id: str) -> list[IdeaRecord]:
+        return [idea for (client_id, _), idea in self._ideas.items() if client_id == tenant.client_id]
+
+    def save_idea(self, tenant: TenantContext, idea: IdeaRecord, *, run_id: str) -> SavedIdea:
+        key = (tenant.client_id, idea.idea_id)
+        created = key not in self._ideas
+        self._ideas.setdefault(key, idea)
+        return SavedIdea(page_id=f"mem-{idea.idea_id}", url=None, created=created)
 
 
 @dataclass
@@ -125,16 +206,47 @@ def _fill_placeholders(message: str, idea_ids: list[str]) -> str:
     return _IDEA_PLACEHOLDER.sub(replace, message)
 
 
+def _normalize(text: str) -> str:
+    return re.sub(r"[^\w\s]", "", text).strip().casefold()
+
+
+def brand_pillars(client_id: str) -> list[str]:
+    """Los pilares de contenido tal como figuran en el brand.md del cliente, normalizados."""
+    section = _PILLARS_SECTION.search(load_brand(TenantContext(client_id)))
+    return [_normalize(name) for name in _BRAND_PILLAR.findall(section.group(1))] if section else []
+
+
+def _matches_a_pillar(pillar: str, pillars: list[str]) -> bool:
+    # El modelo puede escribir "Pilar 3: Los 90 minutos": alcanza con que nombre uno de la marca.
+    pillar = _normalize(pillar)
+    return any(name and name in pillar for name in pillars)
+
+
+def _idea_text(idea: GeneratedIdea) -> str:
+    return " ".join([idea.title, idea.format, idea.pillar, idea.description, idea.rationale]).casefold()
+
+
+def _saved_count(outcome: TurnOutcome) -> int:
+    return sum(event.fields.get("saved", 0) for event in outcome.events if event.event == "ideas_saved")
+
+
 def _similarity_flagged(outcome: TurnOutcome) -> bool | None:
     """True si check_similarity marcó alguna idea; None si no corrió en el turno."""
     flagged = [event.fields.get("flagged", 0) for event in outcome.events if event.event == "similarity_checked"]
     return None if not flagged else any(count > 0 for count in flagged)
 
 
-def check_turn(expect: TurnExpectation, outcome: TurnOutcome) -> list[Check]:
-    """Compara lo que hizo el agente en un turno con lo esperado."""
+def check_turn(expect: TurnExpectation, outcome: TurnOutcome, *, store: MemoryIdeaStore | None = None,
+               client_id: str | None = None) -> list[Check]:
+    """Compara lo que hizo el agente en un turno con lo esperado.
+
+    `store` y `client_id` hacen falta solo para lo que mira Notion
+    (`saved_titles`) o la marca (`pillars_from_brand`).
+    """
     called = outcome.tools_called
-    checks = []
+    # Si el modelo falló, la respuesta es el aviso de error: un caso de "no usa tools" pasaría solo.
+    model_errors = [step.error_type for step in outcome.trace if step.kind == "model" and step.error_type]
+    checks = [Check("el modelo responde sin errores", not model_errors, f"errores: {model_errors}")] if model_errors else []
     for tool in expect.must_call:
         checks.append(Check(f"usa {tool}", tool in called, f"llamó a: {called or 'ninguna'}"))
     for tool in expect.must_not_call:
@@ -156,24 +268,83 @@ def check_turn(expect: TurnExpectation, outcome: TurnOutcome) -> list[Check]:
     if expect.reply_max_chars is not None:
         checks.append(Check(f"respuesta de hasta {expect.reply_max_chars} caracteres",
                             len(reply) <= expect.reply_max_chars, f"{len(reply)} caracteres"))
-    if outcome.pending_approval:
-        # Ningún caso de hoy espera una pausa: si aparece, el agente decidió escribir algo.
-        checks.append(Check("no queda en pausa", False, "pidió una aprobación"))
+    pending = [request["tool"] for request in outcome.pending_approval or []]
+    if expect.pauses_for is not None:
+        checks.append(Check(f"pausa para aprobar {expect.pauses_for}", expect.pauses_for in pending,
+                            f"pendiente: {pending or 'nada'}"))
+        # Lo que se aprueba todavía no tiene que haber corrido: si corrió, escribió sin permiso.
+        checks.append(Check(f"no ejecuta {expect.pauses_for} antes de aprobar", expect.pauses_for not in called,
+                            f"llamó a: {called or 'ninguna'}"))
+    elif pending:
+        # Una pausa que no se espera: el agente decidió escribir algo que no le pidieron.
+        checks.append(Check("no queda en pausa", False, f"pidió aprobar: {pending}"))
+    if expect.saved_count is not None:
+        saved = _saved_count(outcome)
+        checks.append(Check(f"guarda {expect.saved_count} idea(s) en Notion", saved == expect.saved_count,
+                            f"guardó {saved}"))
+    if expect.saved_titles:
+        stored = ({idea.title for idea in store.list_ideas(TenantContext(client_id), run_id="eval")}
+                  if store is not None and client_id else set())
+        for title in expect.saved_titles:
+            checks.append(Check(f"Notion tiene {title!r}", title in stored, f"títulos: {sorted(stored) or 'ninguno'}"))
+    if expect.pillars_from_brand:
+        pillars = brand_pillars(client_id) if client_id else []
+        outside = [idea.pillar for idea in outcome.ideas if not _matches_a_pillar(idea.pillar, pillars)]
+        checks.append(Check("las ideas usan pilares de la marca", bool(outcome.ideas) and not outside,
+                            f"{len(outcome.ideas)} idea(s); fuera de la marca: {outside or 'ninguno'}"))
+    for text in expect.ideas_must_not_contain:
+        found = [idea.id for idea in outcome.ideas if text.casefold() in _idea_text(idea)]
+        checks.append(Check(f"las ideas no mencionan {text!r}", not found, f"aparece en: {found or 'ninguna'}"))
     return checks
 
 
-def run_case(graph, case: EvalCase) -> CaseResult:
-    """Corre una conversación nueva con los mensajes del caso, uno por turno."""
+def seed_store(case: EvalCase) -> MemoryIdeaStore:
+    """La base en memoria del caso, con las ideas que el cliente ya tenía guardadas."""
+    store = MemoryIdeaStore()
+    tenant = TenantContext(case.client_id)
+    for index, seed in enumerate(case.saved_ideas, start=1):
+        store.save_idea(tenant, IdeaRecord(idea_id=f"guardada-{index}", **seed.model_dump()), run_id="seed")
+    return store
+
+
+def _describe_decision(decision: ApprovalStep) -> str:
+    verb = "aprueba con cambios" if decision.edits else "aprueba" if decision.approved else "rechaza"
+    return f"[decisión: {verb}{f' — {decision.comment}' if decision.comment else ''}]"
+
+
+def _resume(graph, session: AgentSession, decision: ApprovalStep, pending: list[dict[str, Any]],
+            idea_ids: list[str]) -> TurnOutcome:
+    edits = None
+    if decision.edits:
+        by_idea = {_fill_placeholders(key, idea_ids): fields for key, fields in decision.edits.items()}
+        # Los cambios van a cada pedido de la pausa que se puede modificar: el caso no conoce sus call_id.
+        edits = {request["call_id"]: by_idea for request in pending if request.get("editable")}
+    return resume_turn(graph, session, decision.approved, comment=decision.comment, edits=edits)
+
+
+def run_case(graph, case: EvalCase, *, store: MemoryIdeaStore | None = None) -> CaseResult:
+    """Corre una conversación nueva con los turnos del caso.
+
+    `store` es la base que usa el registry del grafo, para verificar lo guardado.
+    """
     session = AgentSession(thread_id=f"eval-{case.id}-{uuid.uuid4().hex[:6]}", client_id=case.client_id)
     idea_ids: list[str] = []
     turns: list[TurnResult] = []
+    pending: list[dict[str, Any]] | None = None
     for turn in case.turns:
-        result = TurnResult(message=turn.message)
+        if turn.decision is None and pending:
+            break  # la sesión no acepta mensajes hasta resolver la pausa (ya quedó como falla)
+        result = TurnResult(message=turn.message or _describe_decision(turn.decision))
         turns.append(result)
         started = time.perf_counter()
         try:
-            result.message = _fill_placeholders(turn.message, idea_ids)
-            outcome = run_turn(graph, session, result.message)
+            if turn.decision is not None:
+                if not pending:
+                    raise RuntimeError("el caso trae una decisión pero el agente no se pausó")
+                outcome = _resume(graph, session, turn.decision, pending, idea_ids)
+            else:
+                result.message = _fill_placeholders(turn.message, idea_ids)
+                outcome = run_turn(graph, session, result.message)
         except Exception as exc:  # un caso que falla no corta el set: se registra y se sigue
             result.error = f"{type(exc).__name__}: {exc}"
             result.latency_ms = round((time.perf_counter() - started) * 1000, 1)
@@ -185,10 +356,9 @@ def run_case(graph, case: EvalCase) -> CaseResult:
         result.steps = sum(1 for step in outcome.trace if step.kind == "model")
         result.input_tokens = outcome.input_tokens
         result.output_tokens = outcome.output_tokens
-        result.checks = check_turn(turn.expect, outcome)
+        result.checks = check_turn(turn.expect, outcome, store=store, client_id=case.client_id)
         idea_ids += [idea.id for idea in outcome.ideas]
-        if outcome.pending_approval:
-            break  # la sesión no acepta mensajes hasta resolver la pausa
+        pending = outcome.pending_approval
     return CaseResult(case=case, turns=turns)
 
 
@@ -259,11 +429,12 @@ def main(argv: list[str] | None = None) -> int:
     cases = load_cases(args.cases)
     if args.only:
         cases = [case for case in cases if case.id in set(args.only)]
-    graph = build_graph(build_creative_registry(video_edit=False))
-
     results = []
     for case in cases:
-        result = run_case(graph, case)
+        # Un grafo por caso: cada uno con su base de Notion en memoria.
+        store = seed_store(case)
+        graph = build_graph(build_creative_registry(video_edit=False, idea_store=store))
+        result = run_case(graph, case, store=store)
         results.append(result)
         print(f"{'OK   ' if result.passed else 'FALLA'} {case.id} [{case.criterion}]")
         for turn in result.turns:

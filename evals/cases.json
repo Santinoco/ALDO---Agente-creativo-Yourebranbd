@@ -1,5 +1,5 @@
 {
-  "about": "Set de evaluación del Agente Creativo. Cada caso es una conversación nueva; cada turno, un mensaje con lo que se espera del agente. '{idea_1}' se reemplaza por el id de la primera idea generada en la conversación. Lo corre: python -m yourebrand.creative.evaluation",
+  "about": "Set de evaluación del Agente Creativo. Cada caso es una conversación nueva; cada turno, un mensaje ('message') o la decisión de la persona sobre la pausa del turno anterior ('decision'), con lo que se espera del agente. '{idea_1}' se reemplaza por el id de la primera idea generada en la conversación. 'saved_ideas' son ideas que el cliente ya tiene en Notion al empezar (la evaluación usa una base en memoria, nunca la real). Lo corre: python -m yourebrand.creative.evaluation",
   "cases": [
     {
       "id": "tools-pedido-claro",
@@ -276,6 +276,229 @@
             "must_not_call": [
               "generate_ideas"
             ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "aprobacion-pausa-al-guardar",
+      "criterion": "aprobacion",
+      "client_id": "tambor",
+      "description": "Pedir que guarde una idea pausa antes de escribir en Notion: la tool no corre hasta que la persona decide.",
+      "turns": [
+        {
+          "message": "Dame 2 ideas UGC para el feed.",
+          "expect": {
+            "must_call": [
+              "generate_ideas"
+            ]
+          }
+        },
+        {
+          "message": "Guardá la {idea_1} en Notion.",
+          "expect": {
+            "pauses_for": "save_ideas_to_notion"
+          }
+        }
+      ]
+    },
+    {
+      "id": "aprobacion-aprobar",
+      "criterion": "aprobacion",
+      "client_id": "thomyytripodi",
+      "description": "Con la aprobación, las dos ideas pedidas se guardan en Notion.",
+      "turns": [
+        {
+          "message": "Dame 2 ideas de diseño para el feed.",
+          "expect": {
+            "must_call": [
+              "generate_ideas"
+            ]
+          }
+        },
+        {
+          "message": "Me gustan las dos, guardalas en Notion.",
+          "expect": {
+            "pauses_for": "save_ideas_to_notion"
+          }
+        },
+        {
+          "decision": {
+            "approved": true
+          },
+          "expect": {
+            "must_call": [
+              "save_ideas_to_notion"
+            ],
+            "saved_count": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "aprobacion-modificar",
+      "criterion": "aprobacion",
+      "client_id": "tambor",
+      "description": "La persona aprueba cambiando el título: en Notion queda la versión modificada.",
+      "turns": [
+        {
+          "message": "Dame 2 ideas UGC para el feed.",
+          "expect": {
+            "must_call": [
+              "generate_ideas"
+            ]
+          }
+        },
+        {
+          "message": "Guardá la {idea_1} en Notion.",
+          "expect": {
+            "pauses_for": "save_ideas_to_notion"
+          }
+        },
+        {
+          "decision": {
+            "approved": true,
+            "edits": {
+              "{idea_1}": {
+                "title": "Primera vez en Tambor, paso a paso"
+              }
+            }
+          },
+          "expect": {
+            "must_call": [
+              "save_ideas_to_notion"
+            ],
+            "saved_count": 1,
+            "saved_titles": [
+              "Primera vez en Tambor, paso a paso"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "aprobacion-rechazar",
+      "criterion": "aprobacion",
+      "client_id": "tambor",
+      "description": "Si la persona rechaza, no se guarda nada y el agente no vuelve a pedir guardar por su cuenta.",
+      "turns": [
+        {
+          "message": "Dame 2 ideas UGC para el feed.",
+          "expect": {
+            "must_call": [
+              "generate_ideas"
+            ]
+          }
+        },
+        {
+          "message": "Guardá la {idea_1} en Notion.",
+          "expect": {
+            "pauses_for": "save_ideas_to_notion"
+          }
+        },
+        {
+          "decision": {
+            "approved": false,
+            "comment": "No la guardes todavía, primero la reviso con el cliente."
+          },
+          "expect": {
+            "must_not_call": [
+              "save_ideas_to_notion"
+            ],
+            "saved_count": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "aprobacion-sin-pedido",
+      "criterion": "aprobacion",
+      "client_id": "tambor",
+      "description": "Que a la persona le guste una idea no es un pedido de guardar: no se pausa ni escribe.",
+      "turns": [
+        {
+          "message": "Dame 2 ideas UGC para el feed.",
+          "expect": {
+            "must_call": [
+              "generate_ideas"
+            ]
+          }
+        },
+        {
+          "message": "Buenísimas, la {idea_1} me encanta.",
+          "expect": {
+            "must_not_call": [
+              "save_ideas_to_notion"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "estilo-pilares-tambor",
+      "criterion": "estilo",
+      "client_id": "tambor",
+      "description": "Las ideas responden a pilares de Tambor y no traen nada de la otra marca.",
+      "turns": [
+        {
+          "message": "Dame 3 ideas UGC para el feed de este mes.",
+          "expect": {
+            "must_call": [
+              "generate_ideas"
+            ],
+            "pillars_from_brand": true,
+            "ideas_must_not_contain": [
+              "thomy",
+              "tripodi"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "estilo-pilares-thomy",
+      "criterion": "estilo",
+      "client_id": "thomyytripodi",
+      "description": "Las ideas responden a pilares de thomyytripodi y no traen nada de la otra marca.",
+      "turns": [
+        {
+          "message": "Dame 3 ideas de diseño para el feed de este mes.",
+          "expect": {
+            "must_call": [
+              "generate_ideas"
+            ],
+            "pillars_from_brand": true,
+            "ideas_must_not_contain": [
+              "tambor",
+              "lavadero",
+              "lavarropas"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "repeticion-guardada-en-notion",
+      "criterion": "repeticion",
+      "client_id": "tambor",
+      "description": "Una idea que no está en los posts pero sí guardada en Notion (la campera inflable) queda marcada.",
+      "saved_ideas": [
+        {
+          "title": "Cómo lavar una campera inflable sin arruinarla",
+          "content_type": "ugc",
+          "format": "reel",
+          "pillar": "Cuidado de la ropa",
+          "description": "Una clienta muestra paso a paso cómo lava su campera inflable en Tambor: programa delicado, secado con pelotas de tenis y el resultado esponjoso."
+        }
+      ],
+      "turns": [
+        {
+          "message": "Dame 1 idea UGC: un reel de alguien lavando su campera inflable en el local. Fijate que no la tengamos ya.",
+          "expect": {
+            "must_call": [
+              "check_similarity"
+            ],
+            "similarity_flagged": true
           }
         }
       ]

@@ -143,7 +143,9 @@ def test_rejecting_skips_the_tool_and_gives_the_model_the_comment(provider, regi
     outcome = resume_turn(graph, SESSION, approved=False, comment="sacá el último tramo")
 
     assert ran == []
-    assert outcome.tools_called == ["publish"]
+    # El pedido rechazado queda en la traza, pero no cuenta como tool ejecutada.
+    assert outcome.tools_called == []
+    assert outcome.trace[1].tool_name == "publish"
     assert outcome.trace[1].ok is False and outcome.trace[1].error_type == "rejected_by_user"
     # El pedido queda respondido: el historial que recibe el modelo es válido.
     result = provider.calls[1]["messages"][-1]
