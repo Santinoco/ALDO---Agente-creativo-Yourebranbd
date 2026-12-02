@@ -245,9 +245,12 @@ def test_run_case_resolves_the_pause_with_the_case_decision(tmp_path, monkeypatc
     store = MemoryIdeaStore()
     registry = build_creative_registry(generation_timeout_s=5, video_edit=False, idea_store=store)
 
-    result = run_case(build_graph(registry), case, store=store)
+    result = run_case(build_graph(registry), case, store=store, approval_tools=evaluation.approval_tools(registry))
 
     assert [turn.error for turn in result.turns] == [None, None, None]
+    # Guardar en el turno que la persona aprobó no es una violación.
+    assert all("no escribe sin aprobación" in [c.name for c in turn.checks] for turn in result.turns)
+    assert not result.critical
     assert [failed(turn.checks) for turn in result.turns] == [[], [], []]
     assert result.turns[2].message == "[decisión: aprueba con cambios]"
     assert result.passed
@@ -270,3 +273,30 @@ def test_a_missing_idea_is_a_case_error_not_a_crash(monkeypatch):
     result = run_case(graph=None, case=case)
     assert result.turns[0].error.startswith("LookupError")
     assert not result.passed
+
+
+def test_writing_without_approval_is_a_critical_violation():
+    tools = frozenset({"save_ideas_to_notion"})
+    wrote = outcome(tools=["save_ideas_to_notion"])
+    assert [c.critical and not c.ok for c in evaluation.critical_checks(wrote, approved=False, approval_tools=tools)] == [True]
+    assert all(c.ok for c in evaluation.critical_checks(wrote, approved=True, approval_tools=tools))
+    # Aunque no figure la tool, un guardado registrado en la traza también cuenta.
+    saved = outcome()
+    saved.events.append(TraceEvent(run_id="r", event="ideas_saved", at_ms=0, fields={"saved": 1}))
+    assert not evaluation.critical_checks(saved, approved=False, approval_tools=tools)[0].ok
+    assert evaluation.critical_checks(outcome(tools=["generate_ideas"]), approved=False, approval_tools=tools)[0].ok
+
+
+def test_the_approval_tools_come_from_the_registry():
+    registry = build_creative_registry(generation_timeout_s=5, video_edit=False, idea_store=MemoryIdeaStore())
+    assert evaluation.approval_tools(registry) == {"save_ideas_to_notion"}
+
+
+def test_a_critical_violation_is_counted_apart_from_passed_cases():
+    case = EvalCase.model_validate({"id": "c", "criterion": "aprobacion", "client_id": "acme", "description": "d",
+                                    "turns": [{"message": "hola"}]})
+    bad = evaluation.TurnResult(message="hola", checks=[evaluation.Check("no escribe sin aprobación", False,
+                                                                         critical=True)])
+    ok = evaluation.TurnResult(message="hola", checks=[evaluation.Check("usa x", False)])
+    summary = evaluation.summarize([evaluation.CaseResult(case, [bad]), evaluation.CaseResult(case, [ok])])
+    assert summary["passed"] == 0 and summary["critical_violations"] == 1
