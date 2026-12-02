@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background: #07080c;
+  font-family: Inter, system-ui, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Grilla del fondo inclinada en 3D, que se desplaza lento hacia el frente. */
+.grid-floor {
+  background-image:
+    linear-gradient(rgba(139, 124, 255, 0.25) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(139, 124, 255, 0.25) 1px, transparent 1px);
+  background-size: 48px 48px;
+  transform: perspective(600px) rotateX(62deg);
+  transform-origin: bottom;
+  mask-image: linear-gradient(to top, black 10%, transparent 85%);
+  animation: floor 6s linear infinite;
+}
+@keyframes floor {
+  to { background-position: 0 48px; }
+}
+@keyframes shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grid-floor { animation: none; }
+}
+
+/* Barras de scroll discretas. */
+* { scrollbar-width: thin; scrollbar-color: #2a3045 transparent; }
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-thumb { background: #2a3045; border-radius: 3px; }
+
+/* React Flow: sin fondo propio, usa el del panel. */
+.react-flow { background: transparent !important; }

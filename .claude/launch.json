@@ -11,6 +11,17 @@
       ],
       "port": 8001,
       "autoPort": false
+    },
+    {
+      "name": "observatorio",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": [
+        "-NoProfile",
+        "-Command",
+        "$env:API_URL = 'http://127.0.0.1:8001'; Set-Location frontend; npm run dev -- --port 5173 --strictPort"
+      ],
+      "port": 5173,
+      "autoPort": false
     }
   ]
 }
