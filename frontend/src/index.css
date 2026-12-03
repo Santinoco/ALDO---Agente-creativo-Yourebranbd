@@ -1,0 +1,43 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  margin: 0;
+  background: #f7f9f9;
+  color: #272626;
+  font-family: Montserrat, ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+@layer components {
+  /* Rótulo de sección del sitio: mayúsculas, espaciado y una línea roja adelante. */
+  .eyebrow {
+    @apply flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em];
+  }
+  .eyebrow::before {
+    content: "";
+    @apply block h-px w-5 bg-brand-red;
+  }
+  .btn-primary {
+    @apply rounded-full bg-brand-red px-4 font-semibold text-white transition hover:bg-brand-redHover disabled:opacity-40;
+  }
+  .btn-outline {
+    @apply rounded-full border border-brand-ink/25 px-4 text-brand-ink transition hover:border-brand-ink disabled:opacity-40;
+  }
+}
+
+@keyframes shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+
+/* Barras de scroll discretas. */
+* { scrollbar-width: thin; scrollbar-color: #c9cccc transparent; }
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-thumb { background: #c9cccc; border-radius: 3px; }
+.dark-scroll, .dark-scroll * { scrollbar-color: #525151 transparent; }
+.dark-scroll *::-webkit-scrollbar-thumb { background: #525151; }
+
+/* React Flow: sin fondo propio, usa el del panel. */
+.react-flow { background: transparent !important; }

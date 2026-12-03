@@ -5,9 +5,17 @@ description = "Sistema agéntico para Yourebrand (creativo, supervisor, extracto
 requires-python = ">=3.12"
 dependencies = [
     "anthropic",
+    "google-genai",
+    "httpx",
     "pydantic",
     "pydantic-settings",
+    "langgraph>=1.2,<2",
+    "langgraph-checkpoint-sqlite>=3.1,<4",
+    # 2.6 sumó los data sources de la API 2025-09-03; 3.1, los reintentos que apagamos.
+    "notion-client>=3.1,<4",
     "fastapi",
+    # FastAPI la necesita para recibir archivos (la subida de videos).
+    "python-multipart>=0.0.20",
     "uvicorn",
     "qdrant-client",
     "supabase",
@@ -15,6 +23,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
+# Edición de video: transcripción local con tiempos por palabra. ffmpeg se instala aparte.
+video = ["faster-whisper>=1.1"]
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -22,6 +32,11 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+# La pantalla de demo no es código Python: sin esto, una instalación que no sea
+# editable (por ejemplo en Docker) no la incluiría.
+[tool.setuptools.package-data]
+yourebrand = ["api/static/*", "creative/skills/*/SKILL.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

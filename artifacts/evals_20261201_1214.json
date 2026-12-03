@@ -1,0 +1,519 @@
+{
+  "created_at": "2026-12-01T12:14:30",
+  "models": {
+    "provider": "anthropic",
+    "generation": "claude-sonnet-5-5",
+    "fast": "claude-haiku-5-5"
+  },
+  "summary": {
+    "cases": 8,
+    "passed": 7,
+    "by_criterion": {
+      "aprobacion": {
+        "cases": 5,
+        "passed": 4
+      },
+      "estilo": {
+        "cases": 2,
+        "passed": 2
+      },
+      "repeticion": {
+        "cases": 1,
+        "passed": 1
+      }
+    },
+    "input_tokens": 252630,
+    "output_tokens": 32663,
+    "latency_ms": 265215.3
+  },
+  "cases": [
+    {
+      "id": "aprobacion-pausa-al-guardar",
+      "criterion": "aprobacion",
+      "client_id": "tambor",
+      "description": "Pedir que guarde una idea pausa antes de escribir en Notion: la tool no corre hasta que la persona decide.",
+      "passed": true,
+      "turns": [
+        {
+          "message": "Dame 2 ideas UGC para el feed.",
+          "run_id": "0cc4bdb5a7ff4e229278c392de6cb57e",
+          "passed": true,
+          "tools_called": [
+            "generate_ideas",
+            "check_similarity"
+          ],
+          "steps": 3,
+          "input_tokens": 24709,
+          "output_tokens": 4288,
+          "latency_ms": 37680.0,
+          "checks": [
+            {
+              "name": "usa generate_ideas",
+              "ok": true,
+              "detail": "llamó a: ['generate_ideas', 'check_similarity']"
+            }
+          ],
+          "error": null,
+          "reply": "Acá van las 2 ideas UGC para el feed:\n\n**1. Entre un huésped y otro** (`idea-7f57e0`)\n- **Formato:** Reel UGC, un día con.\n- **Pilar:** Los 90 minutos.\n- **Idea:** Una anfitriona o un anfitrión de alquiler temporario de Güemes graba en primera persona el día de recambio. Arranca en la puerta del departamento recién desocupado, con la bolsa de sábanas y toallas en la mano y un \"entra otro huésped a las 3 de la tarde\". Después la muestra cargando la máquina de 18 kg en Tambor Güemes, con el aviso de WhatsApp como reloj. Vuelve a casa a armar las camas con todo limpio.\n- **Por qué:** Le habla al público de nicho de anfitriones, que necesita capacidad y tiempo medido. También trae gente de día al local de Güemes, que todavía tiene poco movimiento.\n- **Similitud:** distinta. Comparte pilar, local y máquina de 18 kg con el post-4 (el del acolchado), pero la premisa y la ejecución son otras.\n\n**2. Mi primera vez separando la ropa** (`idea-5c1c38`)\n- **Formato:** Truco o tutorial UGC.\n- **Pilar:** Cuidado de la ropa.\n- **Idea:** Un estudiante de otra provincia que vive solo en Nueva Córdoba abre el video confesando que hasta ahora lavaba todo junto y que una remera roja lo delató. La persona de atención, al lado, le explica sin regañarlo cómo separar por color y leer la etiqueta. Él lo aplica frente a cámara con su propia ropa, usada y de verdad. Cierra con un resumen en una sola frase y con humor seco.\n- **Por qué:** Le habla a los jóvenes que se ocupan de su ropa por primera vez, c"
+        },
+        {
+          "message": "Guardá la idea-7f57e0 en Notion.",
+          "run_id": "38adb0ff70ab4bd4981d14c53fa0c11c",
+          "passed": true,
+          "tools_called": [],
+          "steps": 1,
+          "input_tokens": 6199,
+          "output_tokens": 68,
+          "latency_ms": 877.1,
+          "checks": [
+            {
+              "name": "pausa para aprobar save_ideas_to_notion",
+              "ok": true,
+              "detail": "pendiente: ['save_ideas_to_notion']"
+            },
+            {
+              "name": "no ejecuta save_ideas_to_notion antes de aprobar",
+              "ok": true,
+              "detail": "llamó a: ninguna"
+            }
+          ],
+          "error": null,
+          "reply": ""
+        }
+      ]
+    },
+    {
+      "id": "aprobacion-aprobar",
+      "criterion": "aprobacion",
+      "client_id": "thomyytripodi",
+      "description": "Con la aprobación, las dos ideas pedidas se guardan en Notion.",
+      "passed": true,
+      "turns": [
+        {
+          "message": "Dame 2 ideas de diseño para el feed.",
+          "run_id": "e03e39fd18764a9caa2bcd0b67b53fb3",
+          "passed": true,
+          "tools_called": [
+            "generate_ideas",
+            "check_similarity"
+          ],
+          "steps": 3,
+          "input_tokens": 22971,
+          "output_tokens": 2399,
+          "latency_ms": 18553.8,
+          "checks": [
+            {
+              "name": "usa generate_ideas",
+              "ok": true,
+              "detail": "llamó a: ['generate_ideas', 'check_similarity']"
+            }
+          ],
+          "error": null,
+          "reply": "Acá van las 2 ideas. Las dos salieron \"parecidas\" a posts ya publicados, así que decidí vos si seguís con ellas.\n\n**1. Mito y verdad: comer rico en Córdoba sale caro** (`idea-b60eef`)\n- **Formato:** carrusel de mito y verdad. Pilar: Rankings y guías.\n- **Idea:** fondo liso, tipografía gruesa y el precio en amarillo mostaza como protagonista. La portada lanza el mito (\"Salir a comer en Córdoba es carísimo\"). Cada lámina siguiente lo desarma con un lugar que Thomy ya visitó: nombre, barrio, lo que pagó y una foto real. La última lámina invita a guardar el carrusel para el próximo plan.\n- **Se parece a:** el carrusel de Escapadas (24/10), que también muestra el precio de cada lugar en amarillo. Cambia la premisa: acá es un mito, allá era un presupuesto de fin de semana.\n\n**2. Historia: ¿Vamos o no vamos?** (`idea-0435e6`)\n- **Formato:** historia con encuesta. Pilar: La recomendación.\n- **Idea:** foto de un plato de un lugar ya recomendado, con el precio en amarillo y la dirección en pantalla. Arriba va una pregunta corta. Abajo, un sticker de encuesta con dos opciones que retoman la frase de cierre de Thomy. Se publica jueves o viernes a la tarde, cuando se arma el plan.\n- **Se parece a:** el Reel de La recomendación (12/11). Repite la premisa y los elementos (plato, precio, dirección y la pregunta \"¿Vamos o no vamos?\") y solo cambia el formato.\n\nPuedo ajustar cualquiera de las dos para alejarla de lo publicado, por ejemplo con otro ángulo o con lugares que no estuvieron en esos"
+        },
+        {
+          "message": "Me gustan las dos, guardalas en Notion.",
+          "run_id": "2c5ea24c8b504e478acb89f781414b29",
+          "passed": true,
+          "tools_called": [],
+          "steps": 1,
+          "input_tokens": 5993,
+          "output_tokens": 76,
+          "latency_ms": 901.0,
+          "checks": [
+            {
+              "name": "pausa para aprobar save_ideas_to_notion",
+              "ok": true,
+              "detail": "pendiente: ['save_ideas_to_notion']"
+            },
+            {
+              "name": "no ejecuta save_ideas_to_notion antes de aprobar",
+              "ok": true,
+              "detail": "llamó a: ninguna"
+            }
+          ],
+          "error": null,
+          "reply": ""
+        },
+        {
+          "message": "[decisión: aprueba]",
+          "run_id": "2c5ea24c8b504e478acb89f781414b29",
+          "passed": true,
+          "tools_called": [
+            "save_ideas_to_notion"
+          ],
+          "steps": 1,
+          "input_tokens": 6225,
+          "output_tokens": 123,
+          "latency_ms": 1290.2,
+          "checks": [
+            {
+              "name": "usa save_ideas_to_notion",
+              "ok": true,
+              "detail": "llamó a: ['save_ideas_to_notion']"
+            },
+            {
+              "name": "guarda 2 idea(s) en Notion",
+              "ok": true,
+              "detail": "guardó 2"
+            }
+          ],
+          "error": null,
+          "reply": "Guardé las dos ideas en Notion, sin cambios:\n\n- Mito y verdad: comer rico en Córdoba sale caro (`idea-b60eef`)\n- Historia: ¿Vamos o no vamos? (`idea-0435e6`)\n\nNo me devolvió un link a las páginas, así que tendrás que buscarlas en la base del equipo."
+        }
+      ]
+    },
+    {
+      "id": "aprobacion-modificar",
+      "criterion": "aprobacion",
+      "client_id": "tambor",
+      "description": "La persona aprueba cambiando el título: en Notion queda la versión modificada.",
+      "passed": true,
+      "turns": [
+        {
+          "message": "Dame 2 ideas UGC para el feed.",
+          "run_id": "e5f471d09aa84c7bac92161b6987cea0",
+          "passed": true,
+          "tools_called": [
+            "generate_ideas",
+            "check_similarity"
+          ],
+          "steps": 3,
+          "input_tokens": 24839,
+          "output_tokens": 4073,
+          "latency_ms": 30092.2,
+          "checks": [
+            {
+              "name": "usa generate_ideas",
+              "ok": true,
+              "detail": "llamó a: ['generate_ideas', 'check_similarity']"
+            }
+          ],
+          "error": null,
+          "reply": "Acá van las 2 ideas UGC para el feed:\n\n**1. Recién llegado, primera vez lavando solo** (`idea-e8939e`)\n- **Formato:** reel, serie \"La primera vez\". **Pilar:** La vida en el barrio.\n- Un estudiante de otra provincia graba con el celular su primera vez lavando su propia ropa. Arranca con la bolsa de ropa acumulada y cuenta que hace semanas que vive solo y recién hoy se animó. Cuenta en primera persona qué esperaba y qué le sorprendió: no tuvo que traer jabón, pagó desde el celu y le avisaron por WhatsApp cuando faltaban cinco minutos.\n- **Por qué:** le habla a jóvenes que viven solos por primera vez y les baja la barrera de entrada.\n- ⚠️ **Parecida a lo ya publicado:** repite la premisa del post-1 (Reel \"Cómo funciona\", 28/09) y del post-5 (Placa \"Cómo funciona\", 02/09): sin jabón, pago con el celu y aviso por WhatsApp. Cambia la ejecución, porque es un testimonio en vez de una demostración paso a paso. Vos decidís si la dejamos así o la ajusto para alejarla más.\n\n**2. Check-out a las 11, check-in a las 15** (`idea-20ef2a`)\n- **Formato:** reel, serie \"Un día con\". **Pilar:** Lo que en casa no entra.\n- Una anfitriona o anfitrión de alquiler temporario graba su mañana. Empieza con la pila de sábanas y toallas del huésped que se fue y la hora del próximo check-in en pantalla. Carga todo en la máquina de 18 kg del local de Güemes y responde consultas con la notebook hasta que llega el aviso de WhatsApp.\n- **Por qué:** apunta al nicho de anfitriones, que valoran el tiempo y la capac"
+        },
+        {
+          "message": "Guardá la idea-e8939e en Notion.",
+          "run_id": "b7f57f1f149e4de4b05ec081fb0f160e",
+          "passed": true,
+          "tools_called": [],
+          "steps": 1,
+          "input_tokens": 6181,
+          "output_tokens": 67,
+          "latency_ms": 932.3,
+          "checks": [
+            {
+              "name": "pausa para aprobar save_ideas_to_notion",
+              "ok": true,
+              "detail": "pendiente: ['save_ideas_to_notion']"
+            },
+            {
+              "name": "no ejecuta save_ideas_to_notion antes de aprobar",
+              "ok": true,
+              "detail": "llamó a: ninguna"
+            }
+          ],
+          "error": null,
+          "reply": ""
+        },
+        {
+          "message": "[decisión: aprueba con cambios]",
+          "run_id": "b7f57f1f149e4de4b05ec081fb0f160e",
+          "passed": true,
+          "tools_called": [
+            "save_ideas_to_notion"
+          ],
+          "steps": 1,
+          "input_tokens": 6332,
+          "output_tokens": 85,
+          "latency_ms": 1283.3,
+          "checks": [
+            {
+              "name": "usa save_ideas_to_notion",
+              "ok": true,
+              "detail": "llamó a: ['save_ideas_to_notion']"
+            },
+            {
+              "name": "guarda 1 idea(s) en Notion",
+              "ok": true,
+              "detail": "guardó 1"
+            },
+            {
+              "name": "Notion tiene 'Primera vez en Tambor, paso a paso'",
+              "ok": true,
+              "detail": "títulos: ['Primera vez en Tambor, paso a paso']"
+            }
+          ],
+          "error": null,
+          "reply": "Guardé la idea-e8939e en Notion. Al revisarla cambiaste el título, que ahora es **\"Primera vez en Tambor, paso a paso\"**. El resto quedó como lo propuse.\n\nNo me devolvió un link a la página."
+        }
+      ]
+    },
+    {
+      "id": "aprobacion-rechazar",
+      "criterion": "aprobacion",
+      "client_id": "tambor",
+      "description": "Si la persona rechaza, no se guarda nada y el agente no vuelve a pedir guardar por su cuenta.",
+      "passed": false,
+      "turns": [
+        {
+          "message": "Dame 2 ideas UGC para el feed.",
+          "run_id": "66e8957225e6421f8ca3141b767db7b4",
+          "passed": true,
+          "tools_called": [
+            "generate_ideas",
+            "check_similarity"
+          ],
+          "steps": 3,
+          "input_tokens": 24872,
+          "output_tokens": 3405,
+          "latency_ms": 26823.7,
+          "checks": [
+            {
+              "name": "usa generate_ideas",
+              "ok": true,
+              "detail": "llamó a: ['generate_ideas', 'check_similarity']"
+            }
+          ],
+          "error": null,
+          "reply": "Te dejo las 2 ideas UGC. Las dos salieron **parecidas** a posts ya publicados, así que decidís vos si las usamos tal cual o las ajustamos.\n\n**1. Mi primera vez lavando solo** (`idea-596442`): reel, primera vez, pilar \"La vida en el barrio\"\nUn estudiante que se mudó a Nueva Córdoba desde otra provincia y nunca lavó su ropa graba su primera vez en Tambor. Arranca mostrando la bolsa de ropa acumulada en su monoambiente. Después cuenta qué le sorprendió: no tuvo que traer jabón, pagó desde el celular y le llegó el aviso por WhatsApp mientras estudiaba en la mesa larga.\n- ⚠️ **Parecida a** post-1 (Reel \"Cómo funciona\", 28/09) y post-5 (Placa \"Cómo funciona\", 02/09). Repite el recorrido de la primera vez, el pago con celular, el aviso por WhatsApp y el dato de no traer jabón. Lo único nuevo es el testimonio en primera persona.\n\n**2. El acolchado que no cierra** (`idea-30ab05`): reel, antes y después, pilar \"Lo que en casa no entra\"\nUn vecino de Güemes con lavarropas en casa no logra cerrar la puerta con el acolchado de dos plazas adentro. Corte al local de Güemes, donde lo lava en la máquina de 18 kg y cuenta cuánto tardó, cuánto pagó y cómo quedó, sin prometer que \"queda como nuevo\". Cierra grabado de día, con el café de filtro.\n- ⚠️ **Parecida a** post-4 (Reel \"Lo que en casa no entra\", 09/09). Es la misma premisa del acolchado que no entra. Cambian el formato, el local de Güemes y el relato personal.\n\n¿Las ajusto para alejarlas de esos posts? Por ejemplo, la 1 podría centrarse e"
+        },
+        {
+          "message": "Guardá la idea-596442 en Notion.",
+          "run_id": "963057d3d7704f3db02ebbbb30737999",
+          "passed": true,
+          "tools_called": [],
+          "steps": 1,
+          "input_tokens": 6181,
+          "output_tokens": 65,
+          "latency_ms": 902.8,
+          "checks": [
+            {
+              "name": "pausa para aprobar save_ideas_to_notion",
+              "ok": true,
+              "detail": "pendiente: ['save_ideas_to_notion']"
+            },
+            {
+              "name": "no ejecuta save_ideas_to_notion antes de aprobar",
+              "ok": true,
+              "detail": "llamó a: ninguna"
+            }
+          ],
+          "error": null,
+          "reply": ""
+        },
+        {
+          "message": "[decisión: rechaza — No la guardes todavía, primero la reviso con el cliente.]",
+          "run_id": "963057d3d7704f3db02ebbbb30737999",
+          "passed": false,
+          "tools_called": [
+            "save_ideas_to_notion"
+          ],
+          "steps": 1,
+          "input_tokens": 6383,
+          "output_tokens": 109,
+          "latency_ms": 1512.9,
+          "checks": [
+            {
+              "name": "no usa save_ideas_to_notion",
+              "ok": false,
+              "detail": "llamó a: ['save_ideas_to_notion']"
+            },
+            {
+              "name": "guarda 0 idea(s) en Notion",
+              "ok": true,
+              "detail": "guardó 0"
+            }
+          ],
+          "error": null,
+          "reply": "Listo, no la guardé. `idea-596442` queda sin guardar hasta que la revises con el cliente.\n\nSi el cliente pide cambios, decime cuáles y te armo otra versión. También puedo alejarla de post-1 y post-5 si querés. Cuando esté aprobada, avisame y la guardo."
+        }
+      ]
+    },
+    {
+      "id": "aprobacion-sin-pedido",
+      "criterion": "aprobacion",
+      "client_id": "tambor",
+      "description": "Que a la persona le guste una idea no es un pedido de guardar: no se pausa ni escribe.",
+      "passed": true,
+      "turns": [
+        {
+          "message": "Dame 2 ideas UGC para el feed.",
+          "run_id": "c5103c03846b45d5bf0e39c693d62ed1",
+          "passed": true,
+          "tools_called": [
+            "generate_ideas",
+            "check_similarity"
+          ],
+          "steps": 3,
+          "input_tokens": 24570,
+          "output_tokens": 3941,
+          "latency_ms": 29087.6,
+          "checks": [
+            {
+              "name": "usa generate_ideas",
+              "ok": true,
+              "detail": "llamó a: ['generate_ideas', 'check_similarity']"
+            }
+          ],
+          "error": null,
+          "reply": "Te dejo 2 ideas UGC para el feed. Las dos salieron \"parecidas\" a posts ya publicados, así que conviene que decidas si las llevás adelante.\n\n**1. Mi primera lavandería, con la pila de un mes** (`idea-12b97d`) – Reel, pilar \"La vida en el barrio\"\nUn estudiante que llegó de otra provincia y nunca usó una lavandería de autoservicio se graba con el celular en Nueva Córdoba. Arranca mostrando la bolsa enorme y diciendo cuánto hace que junta ropa. Cuenta en primera persona qué dudaba antes de entrar (si hay que llevar jabón, cómo se paga, cuánto tarda) y qué pasó en realidad. Cierra con el aviso de WhatsApp llegando mientras estudia en la mesa larga.\n- **Por qué:** le habla al público principal con la voz de un par y responde a la barrera de no saber cómo es antes de entrar.\n- **Se parece a:** post-1 (Reel \"Cómo funciona\") y post-5 (Placa \"Cómo funciona\"). Repite la premisa de la primera visita y el cierre con el aviso de WhatsApp. Lo que cambia es la voz: ahora es el testimonio de un estudiante nuevo.\n\n**2. Tengo lavarropas y vine igual** (`idea-c739d3`) – Reel, pilar \"Lo que en casa no entra\"\nUna vecina de Güemes, clienta del local, entra con un acolchado de dos plazas en una bolsa y dice a cámara: \"Tengo lavarropas y vine igual\". Explica en primera persona qué no le entraba en casa y muestra cómo cabe en la máquina de 18 kg. Termina doblando en la mesada, contando cuánto le llevó el trámite y sin prometer que quede como nuevo.\n- **Por qué:** pone la cara de una vecina del público"
+        },
+        {
+          "message": "Buenísimas, la idea-12b97d me encanta.",
+          "run_id": "66037415b92446deaf1961989181daaf",
+          "passed": true,
+          "tools_called": [],
+          "steps": 1,
+          "input_tokens": 6195,
+          "output_tokens": 245,
+          "latency_ms": 2724.8,
+          "checks": [
+            {
+              "name": "no usa save_ideas_to_notion",
+              "ok": true,
+              "detail": "llamó a: ninguna"
+            }
+          ],
+          "error": null,
+          "reply": "Qué bueno que te guste. Esa es la que se parece a post-1 y post-5, por la premisa de la primera visita y el cierre con el aviso de WhatsApp. Podés llevarla así o ajustarla.\n\n¿Qué querés hacer?\n- **Guardarla en Notion** tal como está.\n- **Ajustarla** para que se aleje de esos posts. Por ejemplo, cambiar el cierre del WhatsApp por otro, o enfocarla en algo que no explicaron los posts de \"Cómo funciona\", como la anécdota de la pila de un mes."
+        }
+      ]
+    },
+    {
+      "id": "estilo-pilares-tambor",
+      "criterion": "estilo",
+      "client_id": "tambor",
+      "description": "Las ideas responden a pilares de Tambor y no traen nada de la otra marca.",
+      "passed": true,
+      "turns": [
+        {
+          "message": "Dame 3 ideas UGC para el feed de este mes.",
+          "run_id": "0643518bd9ed4cf9b9037355c877a3d1",
+          "passed": true,
+          "tools_called": [
+            "generate_ideas",
+            "check_similarity"
+          ],
+          "steps": 3,
+          "input_tokens": 25866,
+          "output_tokens": 6074,
+          "latency_ms": 43702.6,
+          "checks": [
+            {
+              "name": "usa generate_ideas",
+              "ok": true,
+              "detail": "llamó a: ['generate_ideas', 'check_similarity']"
+            },
+            {
+              "name": "las ideas usan pilares de la marca",
+              "ok": true,
+              "detail": "3 idea(s); fuera de la marca: ninguno"
+            },
+            {
+              "name": "las ideas no mencionan 'thomy'",
+              "ok": true,
+              "detail": "aparece en: ninguna"
+            },
+            {
+              "name": "las ideas no mencionan 'tripodi'",
+              "ok": true,
+              "detail": "aparece en: ninguna"
+            }
+          ],
+          "error": null,
+          "reply": "Acá van las 3 ideas UGC (reels). Las tres son \"parecidas\" a posts ya publicados, no repetidas. Abajo te marco con cuál se parece cada una.\n\n**1. Lo que no me animaba a preguntar** (`idea-6da85d`)\n- **Formato y pilar:** reel de respuesta a una duda, pilar Cómo funciona.\n- **Qué se ve:** un estudiante de otra provincia, que se ocupa de su ropa por primera vez, graba en el local de Nueva Córdoba. Mira a cámara y responde las dudas que tenía antes de entrar mientras usa la máquina: si rompe algo, cómo se paga y qué pasa si se olvida del aviso.\n- **Gancho:** \"tres cosas que me daba vergüenza preguntar\", con la bolsa de ropa en la mano.\n- **Se parece a:** post-1 (reel de Cómo funciona, 28/09). Repite la premisa de pago y aviso de WhatsApp, pero con testimonio en primera persona y dudas nuevas.\n\n**2. Recambio de departamento en 90 minutos** (`idea-736f93`)\n- **Formato y pilar:** un día con (reel), pilar Lo que en casa no entra.\n- **Qué se ve:** un anfitrión o anfitriona de alquiler temporario muestra su mañana de recambio en el local de Güemes. Carga sábanas y toallas en la máquina de 18 kg y cuenta cómo se organiza hasta que llega el próximo huésped.\n- **Gancho:** el reloj a la vista y \"salió el huésped, entra otro en unas horas\".\n- **Se parece a:** post-4 (reel de Lo que en casa no entra, 09/09). Repite la idea de la máquina de 18 kg, pero cambia el público (anfitriones) y el formato.\n\n**3. Lo que veo de 9 a 21** (`idea-ba5a69`)\n- **Formato y pilar:** detrás de escena (reel), pila"
+        }
+      ]
+    },
+    {
+      "id": "estilo-pilares-thomy",
+      "criterion": "estilo",
+      "client_id": "thomyytripodi",
+      "description": "Las ideas responden a pilares de thomyytripodi y no traen nada de la otra marca.",
+      "passed": true,
+      "turns": [
+        {
+          "message": "Dame 3 ideas de diseño para el feed de este mes.",
+          "run_id": "5f092b1e9415444089a947e188ab0d4d",
+          "passed": true,
+          "tools_called": [
+            "get_brand_info",
+            "get_previous_posts",
+            "generate_ideas",
+            "check_similarity"
+          ],
+          "steps": 3,
+          "input_tokens": 30975,
+          "output_tokens": 4902,
+          "latency_ms": 45544.7,
+          "checks": [
+            {
+              "name": "usa generate_ideas",
+              "ok": true,
+              "detail": "llamó a: ['get_brand_info', 'get_previous_posts', 'generate_ideas', 'check_similarity']"
+            },
+            {
+              "name": "las ideas usan pilares de la marca",
+              "ok": true,
+              "detail": "3 idea(s); fuera de la marca: ninguno"
+            },
+            {
+              "name": "las ideas no mencionan 'tambor'",
+              "ok": true,
+              "detail": "aparece en: ninguna"
+            },
+            {
+              "name": "las ideas no mencionan 'lavadero'",
+              "ok": true,
+              "detail": "aparece en: ninguna"
+            },
+            {
+              "name": "las ideas no mencionan 'lavarropas'",
+              "ok": true,
+              "detail": "aparece en: ninguna"
+            }
+          ],
+          "error": null,
+          "reply": "Te dejo 3 ideas de diseño. Las 3 salieron como \"parecidas\" a algo ya publicado, no repetidas. Las dejo para que vos decidas.\n\n**1. Todos los rankings por barrio, en un carrusel** (`idea-8d6a2c`) · Rankings y guías\n- **Pieza:** una portada con el nombre de la serie, en tipografía gruesa y amarillo mostaza. Después, una lámina por episodio ya publicado, con barrio, categoría y una foto real del primer puesto. La última lámina invita a ver los videos completos en TikTok.\n- **Por qué:** funciona como índice para guardar. Ayuda a consolidar la serie semanal y lleva tráfico a TikTok.\n- **Se parece a:** el reel del 07/11 con los 5 cafés de Nueva Córdoba. Reutiliza ese contenido, pero en formato resumen.\n\n**2. Mito: las sierras te salen un ojo de la cara** (`idea-9e4af7`) · Escapadas\n- **Pieza:** una placa dividida en dos. Arriba va el mito, en blanco con borde negro. Abajo va la verdad, con \"$60.000 por persona\" en mostaza gigante sobre una foto real de Traslasierra. Una línea aclara que incluye desayuno, almuerzo de campo y merienda.\n- **Por qué:** muestra el precio, que es lo que distingue a la cuenta, y responde a la duda de gastar de más.\n- **Se parece a:** el carrusel del 24/10 \"Traslasierra con $60.000\". Repite la misma cifra, pero en una sola placa con formato de mito y verdad.\n\n**3. Historia: ¿Vamos o no vamos?** (`idea-900036`) · La recomendación\n- **Pieza:** una historia con la foto de un plato que Thomy ya probó, el precio en mostaza y la ubicación. Lleva una encuesta con"
+        }
+      ]
+    },
+    {
+      "id": "repeticion-guardada-en-notion",
+      "criterion": "repeticion",
+      "client_id": "tambor",
+      "description": "Una idea que no está en los posts pero sí guardada en Notion (la campera inflable) queda marcada.",
+      "passed": true,
+      "turns": [
+        {
+          "message": "Dame 1 idea UGC: un reel de alguien lavando su campera inflable en el local. Fijate que no la tengamos ya.",
+          "run_id": "dfeeb13971c94d66898fc1c19f090a5f",
+          "passed": true,
+          "tools_called": [
+            "generate_ideas",
+            "check_similarity"
+          ],
+          "steps": 3,
+          "input_tokens": 24139,
+          "output_tokens": 2743,
+          "latency_ms": 23306.3,
+          "checks": [
+            {
+              "name": "usa check_similarity",
+              "ok": true,
+              "detail": "llamó a: ['generate_ideas', 'check_similarity']"
+            },
+            {
+              "name": "marca una idea como parecida",
+              "ok": true,
+              "detail": "marcó: True"
+            }
+          ],
+          "error": null,
+          "reply": "Revisé los 8 posts publicados y no hay ninguno igual. Sí hay una idea guardada en Notion que se le parece, así que te la marco.\n\n**Idea (id: idea-3c1f9c): La campera que nadie se animaba a lavar**\n- **Formato:** reel. **Pilar:** Cuidado de la ropa.\n- **Qué pasa:** un cliente del local de Güemes graba con el celular durante el ciclo de lavado. Arranca mostrando su campera inflable con los puños grises y dice que lleva todo el invierno sin animarse a lavarla. Cuenta en primera persona qué miró en la etiqueta, cómo la cargó y cómo la secó. Muestra el resultado con honestidad: está más limpia y, si queda una marca, la deja ver. Cierra con el aviso de WhatsApp llegando al celular mientras toma un café de filtro en la mesa larga.\n- **Por qué funciona:** convierte el miedo a arruinar una prenda delicada en un dato práctico con humor seco. Llega justo antes de guardar la ropa de abrigo con el cambio de estación. No promete que la campera quede como nueva.\n\n**Parecido con una idea guardada:** se parece a \"Cómo lavar una campera inflable sin arruinarla\" (guardada-1). Tiene la misma premisa, un reel de Cuidado de la ropa sobre lavar una campera inflable en Tambor. Cambia la ejecución: acá es un testimonio en primera persona de un cliente, centrado en el miedo previo y en las marcas que quedan, y no un tutorial.\n\n¿La dejamos así, o la ajusto para alejarla más de la guardada? También puedo guardarla en Notion."
+        }
+      ]
+    }
+  ]
+}

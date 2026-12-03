@@ -1,11 +1,14 @@
 import logging
+from functools import partial
 from types import SimpleNamespace
 
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
-from yourebrand.core import llm
-from yourebrand.core.providers import ProviderResult
+from yourebrand.core import errors, llm
+from yourebrand.core.providers import Message, ProviderResult, TurnResult
+from yourebrand.core.tools import ToolCall
+from yourebrand.core.reliability import call_with_retry
 from yourebrand.core.tenancy import TenantContext
 
 TENANT = TenantContext("acme")
@@ -21,9 +24,12 @@ class StubProvider:
         self.text = "hola mundo"
         self.truncated = False
         self.refused = False
+        self.errors = []  # errores a lanzar, uno por llamada, antes de responder bien
 
     def generate(self, **kwargs):
         self.calls.append(kwargs)
+        if self.errors:
+            raise self.errors.pop(0)
         return ProviderResult(
             text=self.text,
             model=kwargs["model"],
@@ -39,12 +45,16 @@ class StubProvider:
 def provider(monkeypatch):
     """Los tests nunca llaman a una API real ni leen la configuración real."""
     stub = StubProvider()
-    monkeypatch.setattr(llm, "get_provider", lambda: stub)
+    monkeypatch.setattr(llm, "get_provider", lambda *args: stub)
     monkeypatch.setattr(
         llm,
         "get_settings",
-        lambda: SimpleNamespace(model_generation="model-gen", model_fast="model-fast"),
+        lambda: SimpleNamespace(
+            model_generation="model-gen", model_fast="model-fast", llm_timeout_seconds=30, llm_max_retries=2
+        ),
     )
+    # Los reintentos no esperan de verdad.
+    monkeypatch.setattr(llm, "call_with_retry", partial(call_with_retry, sleep=lambda seconds: None))
     return stub
 
 
@@ -67,6 +77,7 @@ def test_complete_passes_request_to_provider(provider):
         "system": "sos un asistente",
         "prompt": "hola",
         "max_tokens": 300,
+        "timeout_seconds": 30,
     }
 
 
@@ -104,6 +115,60 @@ def test_new_run_id_is_unique():
     assert llm.new_run_id() != llm.new_run_id()
 
 
+def test_single_attempt_when_nothing_fails(provider, caplog):
+    with caplog.at_level(logging.INFO, logger=llm.__name__):
+        response = llm.complete(system="s", prompt="p", tenant=TENANT, run_id="run-1")
+
+    assert response.attempts == 1
+    assert "attempts=1" in caplog.text
+
+
+def test_retries_transient_errors_and_reports_attempts(provider, caplog):
+    provider.errors = [errors.TransientProviderError("caído"), errors.ProviderTimeoutError("lento")]
+
+    with caplog.at_level(logging.INFO, logger=llm.__name__):
+        response = llm.complete(system="s", prompt="p", tenant=TENANT, run_id="run-1")
+
+    assert response.text == "hola mundo"
+    assert response.attempts == 3
+    assert len(provider.calls) == 3
+    assert "llm_retry run_id=run-1 client_id=acme attempt=1 error=TransientProviderError" in caplog.text
+    assert "llm_retry run_id=run-1 client_id=acme attempt=2 error=ProviderTimeoutError" in caplog.text
+    assert "attempts=3" in caplog.text
+
+
+def test_fails_when_retries_are_exhausted(provider, caplog):
+    provider.errors = [errors.TransientProviderError("caído")] * 3
+
+    with caplog.at_level(logging.ERROR, logger=llm.__name__), pytest.raises(errors.TransientProviderError):
+        llm.complete(system="s", prompt="p", tenant=TENANT, run_id="run-1")
+
+    # 1 intento + llm_max_retries=2 reintentos.
+    assert len(provider.calls) == 3
+    assert "llm_call_failed run_id=run-1 client_id=acme provider=stub error=TransientProviderError" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "error", [errors.InvalidRequestError("mal armado"), errors.ProviderConfigurationError("clave inválida")]
+)
+def test_non_transient_errors_are_not_retried(provider, error):
+    provider.errors = [error]
+
+    with pytest.raises(type(error)):
+        llm.complete(system="s", prompt="p", tenant=TENANT, run_id="run-1")
+
+    assert len(provider.calls) == 1
+
+
+def test_retry_logs_do_not_carry_the_error_message(provider, caplog):
+    provider.errors = [errors.TransientProviderError("dato confidencial")] * 3
+
+    with caplog.at_level(logging.INFO, logger=llm.__name__), pytest.raises(errors.TransientProviderError):
+        llm.complete(system="s", prompt="p", tenant=TENANT, run_id="run-1")
+
+    assert "dato confidencial" not in caplog.text
+
+
 class Note(BaseModel):
     """Schema mínimo para probar la salida estructurada."""
 
@@ -139,6 +204,7 @@ def test_structured_sends_standard_json_schema_to_provider(provider):
         "system": "sos un asistente",
         "prompt": "hola",
         "max_tokens": 300,
+        "timeout_seconds": 30,
         "output_schema": Note.model_json_schema(),
     }
 
@@ -185,3 +251,92 @@ def test_structured_error_names_fields_without_content(provider):
 def test_output_errors_share_a_base_class():
     for error in (llm.RefusedOutputError, llm.TruncatedOutputError, llm.InvalidOutputError):
         assert issubclass(error, llm.LLMOutputError)
+    assert issubclass(llm.LLMOutputError, errors.LLMError)
+
+
+def test_output_errors_are_not_retried(provider):
+    provider.refused = True
+
+    with pytest.raises(llm.RefusedOutputError):
+        complete_note()
+
+    assert len(provider.calls) == 1
+
+
+class StubTurnProvider:
+    """Proveedor falso para turnos con tools."""
+
+    name = "stub"
+
+    def __init__(self):
+        self.calls = []
+        self.tool_calls = []
+        self.truncated = False
+        self.malformed = False
+
+    def generate_turn(self, **kwargs):
+        self.calls.append(kwargs)
+        return TurnResult(
+            message=Message(role="model", tool_calls=self.tool_calls),
+            model=kwargs["model"],
+            input_tokens=10,
+            output_tokens=5,
+            stop_reason="STOP",
+            truncated=self.truncated,
+            malformed_tool_call=self.malformed,
+        )
+
+
+@pytest.fixture
+def turn_provider(provider, monkeypatch):
+    # Reusa la configuración falsa de `provider` y cambia solo el proveedor.
+    stub = StubTurnProvider()
+    monkeypatch.setattr(llm, "get_provider", lambda *args: stub)
+    return stub
+
+
+def complete_turn(**kwargs):
+    return llm.complete_turn(
+        system="s", messages=[Message.user("hola")], tools=[], tenant=TENANT, run_id="run-1", **kwargs
+    )
+
+
+def test_complete_turn_passes_history_and_tools(turn_provider):
+    declarations = [{"name": "t", "description": "d", "parameters": {"type": "object", "properties": {}}}]
+
+    llm.complete_turn(system="s", messages=[Message.user("hola")], tools=declarations, tenant=TENANT, run_id="r")
+
+    sent = turn_provider.calls[0]
+    assert sent["model"] == "model-gen"
+    assert sent["tools"] == declarations
+    assert sent["messages"][0].text == "hola"
+    assert sent["timeout_seconds"] == 30
+
+
+def test_complete_turn_logs_requested_tools_without_arguments(turn_provider, caplog):
+    turn_provider.tool_calls = [
+        ToolCall(id="1", tool_name="get_brand_info"),
+        ToolCall(id="2", tool_name="generate_ideas", arguments={"brief": "dato del cliente"}),
+    ]
+
+    with caplog.at_level(logging.INFO, logger="yourebrand.core.llm"):
+        response = complete_turn()
+
+    assert [call.tool_name for call in response.message.tool_calls] == ["get_brand_info", "generate_ideas"]
+    assert "tools_requested=get_brand_info,generate_ideas" in caplog.text
+    assert "run_id=run-1" in caplog.text
+    assert "dato del cliente" not in caplog.text
+
+
+def test_complete_turn_truncated_raises(turn_provider):
+    turn_provider.truncated = True
+
+    with pytest.raises(errors.TruncatedOutputError):
+        complete_turn()
+
+
+def test_complete_turn_malformed_tool_call_does_not_raise(turn_provider):
+    # Es recuperable: el grafo decide qué hacer.
+    turn_provider.malformed = True
+
+    assert complete_turn().malformed_tool_call is True

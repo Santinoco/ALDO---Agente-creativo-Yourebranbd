@@ -1,0 +1,870 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agente Creativo · Yourebrand</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1c1a; --muted: #6b6862; --line: #e4e1db;
+    --accent: #3a5bd9; --accent-ink: #ffffff; --user: #eef1fd; --ok: #1f8a4c; --err: #c23b2e;
+    --warn: #b7791f; --chip: #f0eee9; --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151514; --panel: #1e1e1c; --ink: #ecebe7; --muted: #9a978f; --line: #33322f;
+      --accent: #7d95f0; --accent-ink: #10121a; --user: #262b3d; --ok: #4cc283; --err: #ef7366;
+      --warn: #e0a84b; --chip: #2a2a27;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; height: 100vh; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .app { display: grid; grid-template-columns: minmax(0, 1fr) 380px; height: 100vh; }
+  header {
+    display: flex; align-items: center; gap: 12px; padding: 12px 20px;
+    border-bottom: 1px solid var(--line); background: var(--panel);
+  }
+  header h1 { font-size: 15px; margin: 0 auto 0 0; font-weight: 600; }
+  header h1 span { color: var(--muted); font-weight: 400; }
+  select, button, textarea { font: inherit; color: inherit; }
+  select {
+    padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+  }
+  #history { max-width: 240px; text-overflow: ellipsis; }
+  button {
+    padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); cursor: pointer;
+  }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+
+  .chat { display: flex; flex-direction: column; min-height: 0; }
+  .messages { flex: 1; overflow-y: auto; padding: 24px 20px; display: flex; flex-direction: column; gap: 14px; }
+  .empty { margin: auto; text-align: center; color: var(--muted); max-width: 360px; }
+  .msg { max-width: 760px; padding: 10px 14px; border-radius: 12px; }
+  .msg.user { align-self: flex-end; background: var(--user); }
+  .msg.agent { align-self: flex-start; background: var(--panel); border: 1px solid var(--line); }
+  .msg.error { align-self: flex-start; color: var(--err); border: 1px solid var(--err); background: transparent; }
+  .msg.notice { align-self: center; color: var(--warn); border: 1px dashed var(--warn); background: transparent; font-size: 14px; }
+  .msg p { margin: 0 0 6px; } .msg p:last-child { margin-bottom: 0; }
+  .msg ul { margin: 4px 0 6px; padding-left: 20px; }
+  .thinking { align-self: flex-start; color: var(--muted); font-size: 14px; }
+
+  .ideas { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; max-width: 760px; }
+  .idea { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .idea h3 { margin: 0 0 6px; font-size: 15px; }
+  .idea .meta { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+  .chip { font-size: 12px; background: var(--chip); padding: 1px 8px; border-radius: 99px; color: var(--muted); }
+  .idea p { margin: 0 0 6px; font-size: 14px; }
+  .idea .why { color: var(--muted); font-size: 13px; }
+  .idea .id { font: 12px var(--mono); color: var(--muted); }
+
+  form.composer { display: flex; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--line); background: var(--panel); }
+  .attach {
+    display: grid; place-items: center; width: 44px; flex-shrink: 0; cursor: pointer; font-size: 18px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+  }
+  .attach.disabled { opacity: .5; cursor: default; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .attachments { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 20px 0; border-top: 1px solid var(--line); background: var(--panel); }
+  .attachment {
+    display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 6px 10px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 13px;
+  }
+  .attachment .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+  .attachment .meta { color: var(--muted); font: 12px var(--mono); }
+  .attachment progress { width: 110px; }
+  .attachment button { padding: 0 6px; border: 0; background: none; color: var(--muted); }
+  .msg .video-chip { display: inline-block; margin-top: 6px; font-size: 13px; color: var(--muted); }
+  textarea {
+    flex: 1; resize: none; height: 44px; max-height: 160px; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+  }
+
+  aside { border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  aside h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0; padding: 16px 16px 8px; }
+  aside .hint { font-size: 13px; color: var(--muted); padding: 0 16px 12px; margin: 0; border-bottom: 1px solid var(--line); }
+  .traces { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+  /* flex-shrink: 0: con muchos eventos, las tarjetas no se aplastan; el panel hace scroll. */
+  .turn { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; flex-shrink: 0; }
+  .turn-head { display: flex; justify-content: space-between; gap: 8px; padding: 8px 10px; background: var(--chip); font-size: 13px; }
+  .turn-head .run { font: 11px var(--mono); color: var(--muted); }
+  .step { display: grid; grid-template-columns: 18px 1fr auto; gap: 6px; padding: 7px 10px; border-top: 1px solid var(--line); font-size: 13px; }
+  .step .icon { text-align: center; }
+  .step .detail { color: var(--muted); font-size: 12px; }
+  .step .time { font: 12px var(--mono); color: var(--muted); white-space: nowrap; }
+  .step code { font: 12px var(--mono); }
+  .ok { color: var(--ok); } .bad { color: var(--err); } .warn { color: var(--warn); }
+  .turn-foot { padding: 7px 10px; border-top: 1px solid var(--line); font: 12px var(--mono); color: var(--muted); }
+
+  /* Pausa de aprobación y render: tarjetas en el chat, del ancho de un mensaje. */
+  .card { align-self: stretch; max-width: 760px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .card.approval { border-color: var(--warn); }
+  .card h3 { margin: 0 0 4px; font-size: 15px; }
+  .card .sub { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+  .card dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 10px; font-size: 14px; }
+  .card dt { color: var(--muted); }
+  .card dd { margin: 0; }
+  .card ol { margin: 0; padding-left: 20px; }
+  .card .warnings { color: var(--warn); font-size: 13px; margin: 0 0 10px; padding-left: 18px; }
+  .card textarea { width: 100%; height: 60px; margin: 4px 0 10px; }
+  .card .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .card .resolved { font-size: 14px; color: var(--muted); }
+  .card video { display: block; width: 100%; max-width: 320px; max-height: 70vh; border-radius: 10px; background: #000; margin: 6px 0 8px; }
+  .card pre { font: 12px var(--mono); white-space: pre-wrap; margin: 0 0 10px; }
+  .card .idea-edit { border-top: 1px solid var(--line); padding: 10px 0 4px; }
+  .card .idea-edit label { display: block; color: var(--muted); font-size: 12px; margin: 6px 0 2px; }
+  .card .idea-edit input, .card .idea-edit textarea { width: 100%; box-sizing: border-box; font: inherit; color: inherit;
+    background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin: 0; }
+  .card .idea-edit textarea { height: 56px; }
+  .card .idea-edit .edited { border-color: var(--warn); }
+
+  @media (max-width: 900px) {
+    .app { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) 40vh; }
+    aside { border-left: 0; border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <section class="chat">
+    <header>
+      <h1>Agente Creativo <span>· Yourebrand</span></h1>
+      <label for="client" class="visually-hidden" hidden>Cliente</label>
+      <select id="client" aria-label="Cliente"></select>
+      <select id="history" aria-label="Conversaciones anteriores"><option value="">Conversaciones anteriores</option></select>
+      <button id="new-session" type="button">Nueva conversación</button>
+    </header>
+    <div class="messages" id="messages">
+      <div class="empty" id="empty">Elegí un cliente y pedile ideas al agente. Por ejemplo: <em>"Necesito ideas para el feed"</em>.</div>
+    </div>
+    <div class="attachments" id="attachments" hidden></div>
+    <form class="composer" id="composer">
+      <label class="attach" title="Adjuntar un video (MP4 o MOV)">
+        <input type="file" id="video-input" accept="video/mp4,video/quicktime,.mp4,.mov" hidden>
+        <span aria-hidden="true">📎</span><span class="visually-hidden">Adjuntar video</span>
+      </label>
+      <textarea id="text" placeholder="Escribí tu pedido…" aria-label="Mensaje" rows="1"></textarea>
+      <button class="primary" id="send" type="submit">Enviar</button>
+    </form>
+  </section>
+  <aside>
+    <h2>Traza del agente</h2>
+    <p class="hint">Todo lo que pasó en cada turno: decisiones del modelo, tools y sus argumentos, reintentos, material cargado, tokens y tiempos. Lo que pasa adentro de una tool aparece con sangría.</p>
+    <div class="traces" id="traces"></div>
+  </aside>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+// pendingVideos: videos ya subidos que viajan con el próximo mensaje.
+// paused: el agente espera una aprobación; hasta resolverla no se envían mensajes.
+const state = { threadId: null, turn: 0, busy: false, uploading: false, paused: false, opening: false, pendingVideos: [] };
+
+// Todo texto pasa por escape antes de entrar al HTML: las respuestas vienen del
+// modelo y no se confía en ellas.
+function escapeHtml(text) {
+  return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+// Markdown mínimo (negrita y listas), aplicado después de escapar.
+function renderMarkdown(text) {
+  const html = [];
+  let list = null;
+  for (const raw of escapeHtml(text).split("\n")) {
+    const line = raw.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+    const item = line.match(/^\s*[*-]\s+(.*)$/);
+    if (item) { (list ??= []).push(`<li>${item[1]}</li>`); continue; }
+    if (list) { html.push(`<ul>${list.join("")}</ul>`); list = null; }
+    if (line.trim()) html.push(`<p>${line}</p>`);
+  }
+  if (list) html.push(`<ul>${list.join("")}</ul>`);
+  return html.join("");
+}
+
+function addToChat(element) {
+  $("empty")?.remove();
+  $("messages").append(element);
+  element.scrollIntoView({ block: "end", behavior: "smooth" });
+}
+
+function addMessage(kind, text, { markdown = false } = {}) {
+  const div = document.createElement("div");
+  div.className = `msg ${kind}`;
+  div.innerHTML = markdown ? renderMarkdown(text) : `<p>${escapeHtml(text)}</p>`;
+  addToChat(div);
+}
+
+function addIdeas(ideas) {
+  if (!ideas.length) return;
+  const grid = document.createElement("div");
+  grid.className = "ideas";
+  grid.innerHTML = ideas.map((idea) => `
+    <article class="idea">
+      <h3>${escapeHtml(idea.title)}</h3>
+      <div class="meta">
+        <span class="chip">${idea.content_type === "ugc" ? "UGC" : "Diseño"}</span>
+        <span class="chip">${escapeHtml(idea.format)}</span>
+        <span class="chip">${escapeHtml(idea.pillar)}</span>
+        ${idea.refined_from ? `<span class="chip">ajuste de ${escapeHtml(idea.refined_from)}</span>` : ""}
+      </div>
+      <p>${escapeHtml(idea.description)}</p>
+      <p class="why">${escapeHtml(idea.rationale)}</p>
+      <div class="id">${escapeHtml(idea.id)}</div>
+    </article>`).join("");
+  addToChat(grid);
+}
+
+const ms = (value) => value >= 1000 ? `${(value / 1000).toFixed(1)} s` : `${Math.round(value)} ms`;
+
+// Errores de core/errors.py explicados en palabras. El detalle técnico (tipo
+// y código HTTP) va al lado, en el mensaje del proveedor.
+const ERROR_LABELS = {
+  RateLimitError: "Límite de uso del proveedor",
+  TransientProviderError: "Falla temporal del proveedor",
+  ProviderTimeoutError: "El proveedor tardó demasiado",
+  ProviderConfigurationError: "Clave, permiso o modelo inválido",
+  InvalidRequestError: "El proveedor rechazó el pedido",
+  RefusedOutputError: "El modelo se negó a responder",
+  TruncatedOutputError: "Respuesta cortada por el límite de tokens",
+  InvalidOutputError: "La salida del modelo no tiene la forma esperada",
+  NotEnoughIdeasError: "El modelo devolvió menos ideas de las pedidas",
+  missing_brand: "La marca no tiene información cargada",
+  validation_error: "Argumentos inválidos",
+  unknown_tool: "El modelo pidió una tool que no existe",
+  timeout: "La tool superó su tiempo máximo",
+  rejected_by_user: "La persona lo rechazó",
+  approval_required: "Faltaba la aprobación de una persona",
+  invalid_approval_request: "Pedido inválido: no había nada que aprobar",
+  invalid_edits: "Los cambios de la persona no son válidos: no se guardó nada",
+  unknown_idea: "Esa idea no existe en esta conversación",
+  NotionConfigurationError: "Notion mal configurado (clave, base o permisos)",
+  NotionRequestError: "Notion rechazó el pedido (revisá las columnas de la base)",
+  TransientNotionError: "Falla temporal de Notion",
+  unknown_plan: "El plan pedido no existe",
+};
+const errorLabel = (type) => ERROR_LABELS[type] ?? type ?? "error desconocido";
+
+const code = (text) => `<code>${escapeHtml(String(text))}</code>`;
+const tokens = (f) => `${f.input_tokens} → ${f.output_tokens} tokens`;
+
+// Argumentos que eligió el modelo: content_type=ugc, count=3, brief="…".
+function argsText(args) {
+  const entries = Object.entries(args ?? {});
+  if (!entries.length) return "sin argumentos";
+  return entries.map(([key, value]) => `${key}=${typeof value === "string" ? `"${value}"` : JSON.stringify(value)}`).join(", ");
+}
+
+// Cada evento: ícono, título y detalle. Lo que no se reconoce se muestra igual,
+// con sus campos, para que un evento nuevo nunca quede oculto.
+function describeEvent(e) {
+  const f = e.fields, p = e.private;
+  const message = p.message ? ` · ${escapeHtml(p.message)}` : "";
+  switch (e.event) {
+    case "turn_start":
+      return ["▸", "Turno iniciado", `mensaje de ${f.message_chars} caracteres · historial previo: ${f.history_messages} mensajes`];
+    case "llm_turn": {
+      const calls = p.tool_calls ?? [];
+      const title = f.malformed_tool_call ? "Modelo: pedido de tool mal armado"
+        : calls.length ? `Modelo decidió usar ${calls.map((c) => `${code(c.tool)}(${escapeHtml(argsText(c.arguments))})`).join(", ")}`
+        : "Modelo respondió con texto";
+      return [f.malformed_tool_call ? '<span class="warn">!</span>' : "◆", title,
+        `${escapeHtml(f.model)} · ${tokens(f)} · ${f.attempts} intento(s) · corte: ${escapeHtml(f.stop_reason ?? "-")}`];
+    }
+    case "llm_call":
+      return ["◆", `Llamada al modelo ${escapeHtml(f.model)}`,
+        `${tokens(f)} · ${ms(f.latency_ms)} · ${f.attempts} intento(s) · corte: ${escapeHtml(f.stop_reason ?? "-")}`];
+    case "llm_retry":
+      return ['<span class="warn">↻</span>', `Reintento ${f.attempt}: ${escapeHtml(errorLabel(f.error))}`,
+        `espera ${f.delay_s.toFixed(1)} s antes de volver a llamar${message}`];
+    case "llm_call_failed":
+      return ['<span class="bad">✗</span>', `Falló la llamada al modelo: ${escapeHtml(errorLabel(f.error))}`,
+        `se agotaron los reintentos${message}`];
+    case "model_error":
+      return ['<span class="bad">✗</span>', "El agente respondió con un mensaje de error fijo",
+        `${escapeHtml(errorLabel(f.error))}${message}`];
+    case "malformed_tool_call":
+      return ['<span class="warn">!</span>', "Pedido de tool mal armado",
+        f.will_retry ? "se le da otra oportunidad al modelo" : "sin más intentos: se responde con un mensaje fijo"];
+    case "route": {
+      const where = { run_tools: "ejecutar tools", await_approval: "pausa para aprobar", step_limit: "tope de pasos",
+        __end__: "fin del turno" }[f.to] ?? f.to;
+      return ["→", `Grafo → ${where}`, `${escapeHtml(f.reason)} · paso ${f.step} de ${f.max_steps}`];
+    }
+    case "tool_start":
+      return ["⚙", `Ejecuta ${code(f.tool)}`, escapeHtml(argsText(p.arguments))];
+    case "tool_call": {
+      if (f.ok) return ['<span class="ok">✓</span>', `${code(f.tool)} terminó bien`, ms(f.latency_ms)];
+      const invalid = f.invalid_fields?.length ? ` · ${escapeHtml(f.invalid_fields.join("; "))}` : "";
+      return ['<span class="bad">✗</span>', `${code(f.tool)} falló: ${escapeHtml(errorLabel(f.error_type))}`,
+        `${ms(f.latency_ms)}${invalid}${p.error_message ? ` · al modelo: ${escapeHtml(p.error_message)}` : ""}`];
+    }
+    case "brand_loaded":
+      return ["📄", "Cargó la marca", `${f.chars} caracteres`];
+    case "posts_loaded":
+      return ["📄", "Cargó los posts anteriores", f.has_posts ? `${f.chars} caracteres` : "la marca no tiene posts"];
+    case "client_context":
+      return ["📄", "Cargó el material del cliente",
+        `marca: ${f.brand_chars} caracteres · posts: ${f.has_posts ? `${f.posts_chars} caracteres` : "no hay"}`];
+    case "video_attached":
+      return ["🎬", `Video adjunto ${code(f.video_id)}`,
+        [f.container.toUpperCase(), formatDuration(f.duration_s) || "duración desconocida", formatSize(f.size_bytes)].join(" · ")];
+    case "skill_loaded":
+      return ["📘", `Cargó la skill ${code(f.skill)}`,
+        `versión ${escapeHtml(f.version)}${f.status === "borrador" ? " · borrador" : ""} · ${f.chars} caracteres`];
+    case "ideas_added":
+      return ["＋", `${f.count} idea(s) sumadas a la sesión`, f.ids.map(escapeHtml).join(", ")];
+    case "step_limit":
+      return ['<span class="warn">■</span>', "Tope de pasos alcanzado",
+        `${f.steps} de ${f.max_steps} · no se ejecutó: ${f.not_executed.map(escapeHtml).join(", ")}`];
+    case "turn_end":
+      return ["■", "Fin del turno", `${f.steps} llamada(s) del agente · tools: ${f.tools_called.length ? f.tools_called.map(escapeHtml).join(", ") : "ninguna"}`];
+    case "plan_stored":
+      return ["📝", `Plan guardado ${code(f.plan_id)}`, `video ${escapeHtml(f.video_id)} · ${f.segments} tramo(s)`];
+    case "approval_requested":
+      return ['<span class="warn">⏸</span>', `Pausa: espera la aprobación de ${f.tools.map(code).join(", ")}`,
+        "el grafo se detuvo antes de ejecutar; nada corre sin la decisión de la persona"];
+    case "turn_paused":
+      return ['<span class="warn">⏸</span>', "Turno en pausa", `${f.steps} llamada(s) del agente hasta acá`];
+    case "turn_resumed":
+      return ["▸", "Turno retomado", f.approved ? "la persona aprobó" : `la persona rechazó${f.has_comment ? " con un comentario" : ""}`];
+    case "approval_resolved":
+      return [f.approved ? '<span class="ok">✓</span>' : '<span class="bad">✗</span>',
+        `${f.approved ? "Aprobado" : "Rechazado"}: ${f.tools.map(code).join(", ")}`,
+        f.has_comment ? "con comentario para el agente" : ""];
+    case "tool_skipped":
+      return ['<span class="bad">✗</span>', `${code(f.tool)} no se ejecutó`, escapeHtml(errorLabel(f.error_type))];
+    case "render_queued":
+      return ["🎞", `Render en cola ${code(f.render_id)}`, `plan ${escapeHtml(f.plan_id)} · ${f.segments} tramo(s) · sigue en segundo plano`];
+    default: {
+      const shown = Object.entries(f).filter(([k]) => k !== "run_id" && k !== "client_id");
+      return ["·", escapeHtml(e.event), escapeHtml(shown.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(" "))];
+    }
+  }
+}
+
+function eventHtml(e) {
+  const [icon, title, detail] = describeEvent(e);
+  return `<div class="step" style="padding-left:${10 + e.depth * 18}px">
+    <span class="icon">${icon}</span>
+    <div>${title}${detail ? `<div class="detail">${detail}</div>` : ""}</div>
+    <span class="time">+${ms(e.at_ms)}</span></div>`;
+}
+
+function addTrace(turn, data, elapsedMs) {
+  // Llamadas al modelo del turno: las del agente y las que hacen las tools por dentro.
+  const modelCalls = data.events.filter((e) => e.event === "llm_turn" || e.event === "llm_call").length;
+  const card = document.createElement("div");
+  card.className = "turn";
+  card.innerHTML = `
+    <div class="turn-head"><strong>Turno ${turn}</strong><span class="run" title="run_id">${escapeHtml(data.run_id.slice(0, 12))}</span></div>
+    ${data.events.map(eventHtml).join("")}
+    <div class="turn-foot">${modelCalls} llamada(s) al modelo · ${data.input_tokens}/${data.output_tokens} tokens · ${ms(elapsedMs)} total</div>`;
+  $("traces").append(card);
+  card.scrollIntoView({ block: "end", behavior: "smooth" });
+}
+
+// Error de la API con el código HTTP (0 si no hubo conexión) y el detalle del
+// servidor, para decidir qué hacer y explicarlo en palabras.
+class ApiError extends Error {
+  constructor(message, { status, detail = null }) {
+    super(message);
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+// FastAPI devuelve `detail` como texto en nuestros errores y como lista cuando
+// falla la validación del cuerpo de la petición.
+function detailText(detail) {
+  if (Array.isArray(detail)) return detail.map((item) => item.msg).join("; ");
+  return typeof detail === "string" ? detail : null;
+}
+
+async function api(path, body) {
+  let response;
+  try {
+    response = await fetch(path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    // fetch solo lanza cuando no hay respuesta: servidor caído, puerto
+    // equivocado o la conexión se cortó a mitad del pedido.
+    throw new ApiError(
+      `No se pudo conectar con el servidor en ${location.origin}. Verificá que esté levantado ` +
+      "(uvicorn yourebrand.api.app:app) y recargá la página.",
+      { status: 0 },
+    );
+  }
+  const data = await response.json().catch(() => ({}));
+  if (response.ok) return data;
+
+  const detail = detailText(data.detail);
+  const status = response.status;
+  let message;
+  if (status === 404) message = `No se encontró lo pedido (HTTP 404): ${detail ?? "sin detalle"}.`;
+  else if (status === 409) message = `Conflicto (HTTP 409): ${detail ?? "sin detalle"}.`;
+  else if (status === 422) message = `El servidor rechazó el pedido (HTTP 422): ${detail ?? "datos inválidos"}.`;
+  else if (status >= 500) message = `Error interno del servidor (HTTP ${status}). Revisá la terminal donde corre uvicorn.`;
+  else message = `Error inesperado del servidor (HTTP ${status})${detail ? `: ${detail}` : ""}.`;
+  throw new ApiError(message, { status, detail });
+}
+
+// --- Conversaciones anteriores ------------------------------------------------
+
+// La última conversación de cada cliente, en este navegador: al recargar la
+// página se vuelve a ella. Es una comodidad; si el navegador no deja guardar,
+// se abre una conversación nueva y listo.
+const LAST_SESSION_KEY = (clientId) => `yourebrand.lastSession.${clientId}`;
+function rememberSession(clientId, threadId) {
+  try { localStorage.setItem(LAST_SESSION_KEY(clientId), threadId); } catch { /* sin almacenamiento */ }
+}
+function rememberedSession(clientId) {
+  try { return localStorage.getItem(LAST_SESSION_KEY(clientId)); } catch { return null; }
+}
+
+const formatWhen = (iso) => new Date(iso).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+async function refreshHistory() {
+  const clientId = $("client").value;
+  if (!clientId) return;
+  const sessions = await api(`/sessions?client_id=${encodeURIComponent(clientId)}`);
+  $("history").innerHTML = `<option value="">Conversaciones anteriores (${sessions.length})</option>` +
+    sessions.map((s) => `<option value="${escapeHtml(s.thread_id)}"${s.thread_id === state.threadId ? " selected" : ""}>` +
+      `${escapeHtml(formatWhen(s.updated_at))} · ${escapeHtml(s.title)}</option>`).join("");
+}
+
+// Vuelve a mostrar una conversación guardada y sigue desde ahí, incluida la
+// pausa si quedó una pendiente. La traza de los turnos anteriores no se guarda.
+async function openSession(threadId) {
+  if (state.opening || state.busy) return;
+  state.opening = true;
+  refreshControls();
+  let data;
+  try {
+    data = await api(`/sessions/${encodeURIComponent(threadId)}`);
+  } finally {
+    state.opening = false;
+    refreshControls();
+  }
+  state.threadId = data.thread_id;
+  $("client").value = data.client_id;  // la conversación manda: es la de ese cliente
+  state.turn = 0;
+  state.paused = false;
+  state.pendingVideos = [];
+  renderAttachments();
+  $("messages").innerHTML = "";
+  $("traces").innerHTML = "";
+  addMessage("notice", `Retomaste una conversación con ${data.client_id}. La traza de los turnos anteriores no se muestra.`);
+  for (const entry of data.entries) {
+    if (entry.kind === "user") addMessage("user", entry.text);
+    else if (entry.kind === "agent") addMessage("agent", entry.text, { markdown: true });
+    else if (entry.kind === "ideas") addIdeas(entry.ideas);
+  }
+  if (data.pending_approval) addApprovalCard(data.pending_approval);
+  rememberSession(data.client_id, data.thread_id);
+  await refreshHistory();
+  if (!state.paused) $("text").focus();
+}
+
+// Al elegir un cliente: su última conversación si existe, si no una nueva.
+async function openClient() {
+  const clientId = $("client").value;
+  const last = rememberedSession(clientId);
+  if (last) {
+    try {
+      await openSession(last);
+      return;
+    } catch {
+      // Ya no existe (por ejemplo, se borró el archivo de sesiones): se abre una nueva.
+    }
+  }
+  await newSession();
+}
+
+// keepChat: abre la sesión sin borrar lo que se ve (cuando se perdió la anterior
+// y conviene que la persona siga viendo lo que había pedido).
+async function newSession({ keepChat = false } = {}) {
+  const clientId = $("client").value;
+  // Una sola apertura a la vez: varios clics seguidos abrían varias sesiones y
+  // la que respondía última pisaba a las demás.
+  if (!clientId || state.opening) return;
+  state.opening = true;
+  refreshControls();
+  let session;
+  try {
+    session = await api("/sessions", { client_id: clientId });
+  } finally {
+    state.opening = false;
+    refreshControls();
+  }
+  state.threadId = session.thread_id;
+  rememberSession(session.client_id, session.thread_id);
+  state.turn = 0;
+  state.paused = false;
+  // Los videos se guardan por cliente: los pendientes no pasan a otra conversación.
+  state.pendingVideos = [];
+  renderAttachments();
+  if (keepChat) {
+    addMessage("notice", `Conversación nueva con ${clientId}. El agente no recuerda lo anterior.`);
+  } else {
+    $("messages").innerHTML = `<div class="empty" id="empty">Conversación nueva con <strong>${escapeHtml(clientId)}</strong>. Pedile ideas al agente.</div>`;
+    $("traces").innerHTML = "";
+  }
+  refreshHistory().catch(() => {});  // la lista es una ayuda: si falla, se sigue igual
+  $("text").focus();
+}
+
+function setBusy(busy) {
+  state.busy = busy;
+  refreshControls();
+}
+
+// Mientras sube un video no se puede enviar: el mensaje tiene que llevar su id.
+function refreshControls() {
+  const blocked = state.busy || state.paused || state.opening;
+  // Cambiar de conversación mientras el agente responde mezclaba las dos: la
+  // respuesta vieja aparecía en la nueva, sin el historial que le dio sentido.
+  const switching = state.busy || state.uploading || state.opening;
+  $("new-session").disabled = switching;
+  $("client").disabled = switching;
+  $("history").disabled = switching;
+  $("send").disabled = blocked || state.uploading;
+  $("text").disabled = blocked;
+  $("text").placeholder = state.paused ? "Primero aprobá o rechazá lo de arriba…" : "Escribí tu pedido…";
+  $("video-input").disabled = blocked || state.uploading;
+  document.querySelector(".attach").classList.toggle("disabled", blocked || state.uploading);
+  for (const button of document.querySelectorAll(".card.approval button")) button.disabled = state.busy;
+}
+
+// --- Pausa de aprobación -----------------------------------------------------
+
+// Vista previa de render_video: el plan guardado, tal como lo va a usar el render.
+function planHtml(plan) {
+  const seconds = (s) => `${Number(s).toFixed(1)} s`;
+  const row = (label, value) => value ? `<dt>${label}</dt><dd>${value}</dd>` : "";
+  const segments = (plan.tramos ?? []).map((t) =>
+    `<li>${seconds(t.de_s)} → ${seconds(t.a_s)} · ${escapeHtml(t.para)}${t.b_roll ? ` · ${t.b_roll} b-roll` : ""}</li>`).join("");
+  return `<dl>
+      ${row("Tipo", escapeHtml(plan.tipo ?? ""))}
+      ${row("Gancho", escapeHtml(plan.gancho ?? ""))}
+      ${row("Duración", plan.duracion_estimada_s != null ? `${formatDuration(plan.duracion_estimada_s)} (${seconds(plan.duracion_estimada_s)})` : "")}
+      ${row("Tramos", segments ? `<ol>${segments}</ol>` : "")}
+      ${row("Subtítulos", plan.subtitulos === "palabra" ? "palabra por palabra" : escapeHtml(plan.subtitulos ?? ""))}
+      ${row("Textos", (plan.textos_en_pantalla ?? []).map(escapeHtml).join(" · "))}
+      ${row("Música", escapeHtml(plan.musica ?? ""))}
+      ${row("Cierre", escapeHtml(plan.cierre ?? ""))}
+      ${row("Red", escapeHtml(plan.red ?? ""))}
+    </dl>
+    ${plan.advertencias?.length ? `<ul class="warnings">${plan.advertencias.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul>` : ""}`;
+}
+
+// Vista previa de save_ideas_to_notion: cada idea con sus campos editables.
+// Lo que la persona cambia se manda como `edits`; lo que no toca, no viaja.
+const IDEA_FIELDS = [
+  ["title", "Título", "input", 200], ["format", "Formato", "input", 100], ["pillar", "Pilar", "input", 200],
+  ["description", "Descripción", "textarea", 2000], ["rationale", "Por qué encaja", "textarea", 1000],
+];
+
+function ideaEditHtml(request) {
+  const editable = new Set(request.preview.editable_fields ?? []);
+  return request.preview.ideas.map((idea) => `
+    <div class="idea-edit" data-call="${escapeHtml(request.call_id)}" data-idea="${escapeHtml(idea.id)}">
+      <p class="sub">${code(idea.id)} · ${idea.content_type === "ugc" ? "UGC" : "Diseño"}${idea.refined_from ? ` · ajuste de ${code(idea.refined_from)}` : ""}</p>
+      ${IDEA_FIELDS.filter(([field]) => editable.has(field)).map(([field, label, tag, max]) => {
+        const value = escapeHtml(idea[field] ?? "");
+        const id = `edit-${escapeHtml(request.call_id)}-${escapeHtml(idea.id)}-${field}`;
+        return `<label for="${id}">${label}</label>` + (tag === "input"
+          ? `<input id="${id}" data-field="${field}" maxlength="${max}" value="${value}">`
+          : `<textarea id="${id}" data-field="${field}" maxlength="${max}">${value}</textarea>`);
+      }).join("")}
+    </div>`).join("");
+}
+
+// Cambios de la persona, por pedido y por idea: solo los campos que difieren del original.
+function collectEdits(card, requests) {
+  const originals = new Map();
+  for (const r of requests) for (const idea of r.preview?.ideas ?? []) originals.set(`${r.call_id}|${idea.id}`, idea);
+  const edits = {};
+  for (const box of card.querySelectorAll(".idea-edit")) {
+    const original = originals.get(`${box.dataset.call}|${box.dataset.idea}`);
+    for (const input of box.querySelectorAll("[data-field]")) {
+      const value = input.value.trim();
+      if (value === (original[input.dataset.field] ?? "").trim()) continue;
+      ((edits[box.dataset.call] ??= {})[box.dataset.idea] ??= {})[input.dataset.field] = value;
+    }
+  }
+  return Object.keys(edits).length ? edits : null;
+}
+
+function addApprovalCard(requests) {
+  state.paused = true;
+  const card = document.createElement("div");
+  card.className = "card approval";
+  const isRender = requests.every((r) => r.tool === "render_video");
+  const isSave = requests.every((r) => r.tool === "save_ideas_to_notion");
+  const title = isRender ? "Aprobá el plan de edición" : isSave ? "Aprobá qué se guarda en Notion" : "Aprobá lo que va a hacer el agente";
+  const hint = isSave ? "Podés corregir cualquier campo antes de guardar: se guarda lo que quede acá." : "";
+  card.innerHTML = `
+    <h3>${title}</h3>
+    <p class="sub">El agente está en pausa: no se ejecuta nada hasta que decidas. ${hint}</p>
+    ${requests.map((r) => r.tool === "render_video" ? planHtml(r.preview)
+      : r.tool === "save_ideas_to_notion" ? ideaEditHtml(r)
+      : `<p>${code(r.tool)}</p><pre>${escapeHtml(JSON.stringify(r.preview ?? r.arguments, null, 2))}</pre>`).join("")}
+    <label class="sub approval-comment-label" for="approval-comment-${state.turn}">Si lo rechazás, contale al agente qué cambiar:</label>
+    <textarea class="approval-comment" id="approval-comment-${state.turn}" placeholder="${isSave
+      ? "Por ejemplo: guardá solo la primera" : "Por ejemplo: empezá por la parte del precio y sacá el último tramo"}"></textarea>
+    <div class="actions">
+      <button class="primary" type="button" data-decision="approve">${isRender ? "Aprobar y renderizar" : isSave ? "Guardar en Notion" : "Aprobar"}</button>
+      <button type="button" data-decision="reject">Rechazar</button>
+    </div>`;
+  // Un campo cambiado queda marcado: la persona ve qué va a modificar.
+  card.addEventListener("input", (event) => {
+    const box = event.target.closest(".idea-edit");
+    if (!box) return;
+    const request = requests.find((r) => r.call_id === box.dataset.call);
+    const original = request.preview.ideas.find((i) => i.id === box.dataset.idea);
+    event.target.classList.toggle("edited", event.target.value.trim() !== (original[event.target.dataset.field] ?? "").trim());
+  });
+  card.addEventListener("click", (event) => {
+    const decision = event.target.dataset?.decision;
+    if (!decision || state.busy) return;
+    const comment = card.querySelector(".approval-comment").value.trim();
+    const edits = decision === "approve" ? collectEdits(card, requests) : null;
+    resolveApproval(card, decision === "approve", comment, edits);
+  });
+  addToChat(card);
+  refreshControls();
+}
+
+async function resolveApproval(card, approved, comment, edits) {
+  const ok = await runTurn(`/sessions/${state.threadId}/approval`, { approved, comment: comment || null, edits });
+  if (!ok) return;  // la tarjeta queda para volver a intentarlo
+  card.querySelector(".approval-comment").remove();
+  card.querySelector(".approval-comment-label").remove();
+  for (const input of card.querySelectorAll(".idea-edit [data-field]")) input.disabled = true;
+  const changed = edits ? Object.values(edits).reduce((n, byIdea) => n + Object.keys(byIdea).length, 0) : 0;
+  card.querySelector(".actions").outerHTML = `<p class="resolved">${approved ? "✓ Aprobado" : "✗ Rechazado"}` +
+    `${changed ? ` con cambios en ${changed} idea(s)` : ""}${comment ? `: «${escapeHtml(comment)}»` : ""}</p>`;
+  card.classList.remove("approval");
+}
+
+// --- Render en segundo plano ---------------------------------------------------
+
+const RENDER_POLL_MS = 2000;
+
+function addRenderCard(render) {
+  const card = document.createElement("div");
+  card.className = "card";
+  addToChat(card);
+  const started = performance.now();
+  const paint = (status) => {
+    const warnings = status.warnings?.length
+      ? `<ul class="warnings">${status.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul>` : "";
+    const base = `/sessions/${state.threadId}/renders/${encodeURIComponent(status.render_id)}`;
+    if (status.state === "done") {
+      card.innerHTML = `<h3>Video editado</h3>
+        <p class="sub">${code(status.render_id)} · ${formatDuration(status.duration_s)}</p>
+        <video controls playsinline src="${base}/video"></video>${warnings}
+        <div class="actions"><a href="${base}/video" download="${escapeHtml(status.render_id)}.mp4"><button type="button">Descargar</button></a></div>`;
+    } else if (status.state === "failed") {
+      card.innerHTML = `<h3 class="bad">El render falló</h3><p class="sub">${code(status.render_id)}</p>
+        <p>${escapeHtml(status.error ?? "sin detalle")}</p>`;
+    } else {
+      const elapsed = Math.round((performance.now() - started) / 1000);
+      card.innerHTML = `<h3>Renderizando el video…</h3>
+        <p class="sub">${code(status.render_id)} · ${status.state === "queued" ? "en cola" : "en curso"} · ${elapsed} s. ` +
+        `Podés seguir conversando mientras tanto.</p>${warnings}`;
+    }
+  };
+  paint(render);
+  const poll = async () => {
+    // threadId fijo: si se abre otra conversación, este render ya no se sigue.
+    const threadId = state.threadId;
+    try {
+      const status = await api(`/sessions/${threadId}/renders/${encodeURIComponent(render.render_id)}`);
+      if (threadId !== state.threadId) return;
+      paint(status);
+      if (status.state === "queued" || status.state === "running") setTimeout(poll, RENDER_POLL_MS);
+    } catch (error) {
+      card.innerHTML = `<h3 class="bad">No se pudo consultar el render</h3><p>${escapeHtml(error.message)}</p>`;
+    }
+  };
+  setTimeout(poll, RENDER_POLL_MS);
+}
+
+// --- Turnos --------------------------------------------------------------------
+
+// Corre un turno (mensaje nuevo o aprobación) y muestra lo que devuelve. false si falló.
+async function runTurn(path, body, { onError } = {}) {
+  setBusy(true);
+  const thinking = document.createElement("div");
+  thinking.className = "thinking";
+  addToChat(thinking);
+  const started = performance.now();
+  const timer = setInterval(() => {
+    thinking.textContent = `El agente está trabajando… ${Math.round((performance.now() - started) / 1000)} s`;
+  }, 250);
+  // Segunda barrera: si igual se cambió de conversación, la respuesta de la
+  // anterior no se muestra en la nueva.
+  const threadId = state.threadId;
+  try {
+    const data = await api(path, body);
+    if (threadId !== state.threadId) return false;
+    state.turn += 1;
+    state.paused = false;
+    if (data.reply.trim()) addMessage("agent", data.reply, { markdown: true });
+    addIdeas(data.ideas);
+    addTrace(state.turn, data, performance.now() - started);
+    for (const render of data.renders ?? []) addRenderCard(render);
+    if (data.pending_approval) addApprovalCard(data.pending_approval);
+    refreshHistory().catch(() => {});  // el primer mensaje le da título a la conversación
+    return true;
+  } catch (error) {
+    if (onError) await onError(error);
+    else addMessage("error", error.message);
+    return false;
+  } finally {
+    clearInterval(timer);
+    thinking.remove();
+    setBusy(false);
+    if (!state.paused) $("text").focus();
+  }
+}
+
+const formatSize = (bytes) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+const formatDuration = (s) => s == null ? "" : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+const videoMeta = (v) => [formatDuration(v.duration_s), formatSize(v.size_bytes)].filter(Boolean).join(" · ");
+
+function renderAttachments(uploading = null) {
+  const box = $("attachments");
+  const items = state.pendingVideos.map((v, i) => `
+    <div class="attachment">🎬 <span class="name">${escapeHtml(v.filename)}</span>
+      <span class="meta">${escapeHtml(videoMeta(v))}</span>
+      <button type="button" data-remove="${i}" title="Quitar">✕</button></div>`);
+  if (uploading) {
+    items.push(`<div class="attachment">⏳ <span class="name">${escapeHtml(uploading.name)}</span>
+      <progress max="100" value="${uploading.percent}"></progress>
+      <span class="meta">${uploading.percent}%</span></div>`);
+  }
+  box.innerHTML = items.join("");
+  box.hidden = items.length === 0;
+}
+
+// Errores de subida explicados en palabras, con el código HTTP para quien depura.
+function uploadErrorMessage(status, detail) {
+  if (status === 0) return `No se pudo conectar con el servidor en ${location.origin}. Verificá que esté levantado.`;
+  if (status === 413) return `El video es demasiado grande (${detail ?? "supera el máximo"}).`;
+  if (status === 415) return "No es un video MP4 ni MOV: solo se pueden subir esos formatos.";
+  if (status === 404) return "La conversación ya no existe en el servidor (se reinició). Abrí una nueva y volvé a subir el video.";
+  return `Error del servidor al subir el video (HTTP ${status})${detail ? `: ${detail}` : ""}.`;
+}
+
+// XMLHttpRequest y no fetch: es la forma estándar de tener el progreso de subida.
+function uploadVideo(file) {
+  return new Promise((resolve, reject) => {
+    const form = new FormData();
+    form.append("file", file);
+    const request = new XMLHttpRequest();
+    request.open("POST", `/sessions/${state.threadId}/videos`);
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) renderAttachments({ name: file.name, percent: Math.round((event.loaded / event.total) * 100) });
+    };
+    request.onload = () => {
+      let data = {};
+      try { data = JSON.parse(request.responseText); } catch { /* respuesta sin JSON */ }
+      if (request.status >= 200 && request.status < 300) resolve(data);
+      else reject(new Error(uploadErrorMessage(request.status, detailText(data.detail))));
+    };
+    request.onerror = () => reject(new Error(uploadErrorMessage(0)));
+    request.send(form);
+  });
+}
+
+async function attachVideo(file) {
+  if (!file || !state.threadId) return;
+  state.uploading = true;
+  refreshControls();
+  renderAttachments({ name: file.name, percent: 0 });
+  try {
+    state.pendingVideos.push(await uploadVideo(file));
+  } catch (error) {
+    addMessage("error", `No se pudo subir «${file.name}». ${error.message}`);
+  } finally {
+    state.uploading = false;
+    $("video-input").value = "";
+    renderAttachments();
+    refreshControls();
+  }
+}
+
+async function send(event) {
+  event.preventDefault();
+  const videos = [...state.pendingVideos];
+  // Con un video adjunto se puede enviar sin texto: el mensaje lo describe igual.
+  const text = $("text").value.trim() || (videos.length ? "Te adjunto un video." : "");
+  if (!text || state.busy || state.paused || state.uploading || !state.threadId) return;
+  $("text").value = "";
+  addMessage("user", text);
+  if (videos.length) {
+    const last = $("messages").lastElementChild;
+    last.insertAdjacentHTML("beforeend", videos.map((v) =>
+      `<div class="video-chip">🎬 ${escapeHtml(v.filename)} · ${escapeHtml(videoMeta(v))}</div>`).join(""));
+  }
+  state.pendingVideos = [];
+  renderAttachments();
+
+  await runTurn(`/sessions/${state.threadId}/messages`, { text, video_ids: videos.map((v) => v.id) }, {
+    onError: async (error) => {
+      // El texto y los videos vuelven al cuadro para reenviarlos sin rehacerlos.
+      $("text").value = text;
+      state.pendingVideos = videos;
+      renderAttachments();
+      if (error.status === 404 && error.detail === "sesión desconocida") {
+        // Las sesiones sobreviven a un reinicio (SQLite): esto pasa solo si se
+        // borró el archivo de sesiones del servidor.
+        addMessage("notice", "Esta conversación ya no existe en el servidor. Se abrió una nueva; " +
+          "reenviá tu mensaje cuando quieras.");
+        await newSession({ keepChat: true }).catch((e) => addMessage("error", e.message));
+      } else {
+        addMessage("error", `No se pudo enviar el mensaje. ${error.message}`);
+      }
+    },
+  });
+}
+
+$("composer").addEventListener("submit", send);
+$("video-input").addEventListener("change", (event) => attachVideo(event.target.files[0]));
+$("attachments").addEventListener("click", (event) => {
+  const index = event.target.dataset?.remove;
+  if (index === undefined) return;
+  // Quitarlo solo lo saca del mensaje: el archivo ya subido queda guardado.
+  state.pendingVideos.splice(Number(index), 1);
+  renderAttachments();
+});
+// Enter envía; Shift+Enter agrega un salto de línea.
+$("text").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); $("composer").requestSubmit(); }
+});
+$("new-session").addEventListener("click", () => newSession().catch((e) => addMessage("error", e.message)));
+$("client").addEventListener("change", () => openClient().catch((e) => addMessage("error", e.message)));
+$("history").addEventListener("change", (event) => {
+  if (event.target.value) openSession(event.target.value).catch((e) => addMessage("error", e.message));
+});
+
+(async () => {
+  try {
+    const clients = await api("/clients");
+    $("client").innerHTML = clients.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+    if (clients.length) await openClient();
+    else addMessage("error", "No hay clientes cargados: falta al menos una carpeta en data/ con su brand.md.");
+  } catch (error) {
+    addMessage("error", `No se pudo cargar la lista de clientes. ${error.message}`);
+  }
+})();
+</script>
+</body>
+</html>
