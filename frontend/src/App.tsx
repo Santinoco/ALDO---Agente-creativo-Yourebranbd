@@ -19,6 +19,9 @@ function useLiveMs(since: number | null) {
   return since === null ? null : Math.max(0, now - since);
 }
 
+const selectClass =
+  "rounded-full border border-brand-ink/15 bg-white px-3.5 py-1.5 text-[12.5px] text-brand-ink outline-none transition hover:border-brand-ink/40 focus:border-brand-red disabled:opacity-50";
+
 export default function App() {
   const s = useAgentSession();
   const stats = useMemo(() => s.turns.map(turnStats), [s.turns]);
@@ -26,31 +29,27 @@ export default function App() {
   const switching = s.busy || s.opening || !!s.upload;
 
   return (
-    <div className="relative flex h-screen flex-col overflow-hidden bg-ink-950 text-slate-200">
-      <Backdrop />
-
-      <header className="relative z-10 flex flex-wrap items-center gap-3 px-5 pb-2 pt-3">
-        <div className="mr-auto flex items-center gap-3">
-          <motion.div
-            className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-to-br from-model to-tool text-sm font-bold text-ink-950"
-            animate={{ rotate: s.busy ? 360 : 0 }}
-            transition={s.busy ? { repeat: Infinity, duration: 2.4, ease: "linear" } : { duration: 0.4 }}
-          >
-            Y
-          </motion.div>
-          <div>
-            <h1 className="text-[15px] font-semibold leading-tight text-white">Observatorio del Agente Creativo</h1>
-            <p className="text-[11px] text-slate-500">Yourebrand · chat, traza y grafo de cada turno</p>
+    <div className="flex h-screen flex-col overflow-hidden bg-brand-paper text-brand-ink">
+      <header className="flex flex-wrap items-center gap-3 border-b border-brand-line bg-white/80 px-6 py-3 backdrop-blur">
+        <div className="mr-auto flex items-center gap-5">
+          <div className="font-display text-[22px] font-black leading-none tracking-[-0.02em]">
+            Yourebrand
+            <motion.span
+              className="text-brand-red"
+              animate={s.busy ? { opacity: [1, 0.2, 1] } : { opacity: 1 }}
+              transition={s.busy ? { repeat: Infinity, duration: 1 } : undefined}
+            >
+              .
+            </motion.span>
+          </div>
+          <div className="hidden h-6 w-px bg-brand-line sm:block" />
+          <div className="hidden sm:block">
+            <div className="eyebrow text-brand-ink/70">Observatorio del Agente Creativo</div>
+            <p className="mt-0.5 text-[11.5px] text-brand-muted">Chat, traza y grafo de cada turno</p>
           </div>
         </div>
 
-        <select
-          aria-label="Cliente"
-          value={s.clientId}
-          disabled={switching}
-          onChange={(e) => s.openClient(e.target.value)}
-          className="rounded-lg border border-ink-600 bg-ink-850 px-2.5 py-1.5 text-[12.5px] text-slate-200 outline-none focus:border-model disabled:opacity-50"
-        >
+        <select aria-label="Cliente" value={s.clientId} disabled={switching} onChange={(e) => s.openClient(e.target.value)} className={selectClass}>
           {s.clients.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
         <select
@@ -58,7 +57,7 @@ export default function App() {
           value=""
           disabled={switching}
           onChange={(e) => e.target.value && s.openSession(e.target.value)}
-          className="max-w-[240px] rounded-lg border border-ink-600 bg-ink-850 px-2.5 py-1.5 text-[12.5px] text-slate-200 outline-none focus:border-model disabled:opacity-50"
+          className={`${selectClass} max-w-[240px]`}
         >
           <option value="">Conversaciones anteriores ({s.sessions.length})</option>
           {s.sessions.map((x) => (
@@ -67,44 +66,21 @@ export default function App() {
             </option>
           ))}
         </select>
-        <button
-          disabled={switching || !s.clientId}
-          onClick={s.newSession}
-          className="rounded-lg border border-ink-600 px-3 py-1.5 text-[12.5px] text-slate-200 transition hover:border-model hover:text-white disabled:opacity-40"
-        >
+        <button disabled={switching || !s.clientId} onClick={s.newSession} className="btn-primary py-2 text-[13px]">
           Nueva conversación
         </button>
       </header>
 
-      <div className="relative z-10 px-5 pb-3">
+      <div className="px-6 pb-3 pt-4">
         <Kpis turns={s.turns} stats={stats} liveMs={liveMs} />
       </div>
 
-      <main className="relative z-10 grid min-h-0 flex-1 grid-cols-1 gap-3 px-5 pb-5 lg:grid-cols-2">
+      <main className="grid min-h-0 flex-1 grid-cols-1 gap-4 px-6 pb-5 lg:grid-cols-2">
         <ChatPanel s={s} stats={stats} liveMs={liveMs} />
         <ErrorBoundary resetKey={`${s.threadId}-${s.selectedTurn}`}>
           <Observatory s={s} stats={stats} liveMs={liveMs} />
         </ErrorBoundary>
       </main>
-    </div>
-  );
-}
-
-/** Fondo: grilla en perspectiva y dos luces que se mueven despacio. */
-function Backdrop() {
-  return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden">
-      <motion.div
-        className="absolute -left-40 -top-40 h-[520px] w-[520px] rounded-full bg-model/20 blur-[120px]"
-        animate={{ x: [0, 120, 0], y: [0, 60, 0] }}
-        transition={{ duration: 22, repeat: Infinity, ease: "easeInOut" }}
-      />
-      <motion.div
-        className="absolute -bottom-40 right-0 h-[480px] w-[480px] rounded-full bg-tool/10 blur-[120px]"
-        animate={{ x: [0, -140, 0], y: [0, -50, 0] }}
-        transition={{ duration: 26, repeat: Infinity, ease: "easeInOut" }}
-      />
-      <div className="grid-floor absolute inset-x-0 bottom-0 h-[55%] opacity-40" />
     </div>
   );
 }

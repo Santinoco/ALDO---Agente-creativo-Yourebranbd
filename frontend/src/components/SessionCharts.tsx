@@ -41,7 +41,7 @@ export function TurnBars({ turns, stats, selected, onSelect }: Props) {
                   initial={{ height: 0 }}
                   animate={{ height: `${(t.roundTripMs / maxMs) * 100}%` }}
                   transition={{ type: "spring", stiffness: 140, damping: 18, delay: i * 0.03 }}
-                  style={{ boxShadow: active ? "0 0 10px #8b7cff" : undefined }}
+                  style={{ boxShadow: active ? "0 0 10px #ef3b36" : undefined }}
                 />
                 <motion.div
                   className="w-2.5 rounded-t bg-pause"

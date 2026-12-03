@@ -205,3 +205,11 @@ def test_a_restart_keeps_sessions_listed_and_reachable(data_dir, provider, tmp_p
     assert [s["thread_id"] for s in after.get("/sessions", params={"client_id": "acme"}).json()] == [thread]
     assert after.get(f"/sessions/{thread}").json()["entries"][0]["text"] == "recordá esto"
     checkpointer.conn.close(), index.close()
+
+
+def test_pricing_serves_the_backend_price_table(client):
+    from yourebrand.core.pricing import PRICES, PRICES_VERIFIED_AT
+
+    data = client.get("/pricing").json()
+    assert data["verified_at"] == PRICES_VERIFIED_AT
+    assert data["prices"]["claude-opus-5-5"] == PRICES["claude-opus-5-5"].model_dump()

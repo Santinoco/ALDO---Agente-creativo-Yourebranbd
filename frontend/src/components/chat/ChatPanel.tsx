@@ -37,21 +37,24 @@ export default function ChatPanel({ s, stats, liveMs }: { s: AgentSession; stats
 
   const blocked = s.busy || s.paused || s.opening;
   return (
-    <section className="flex min-h-0 flex-col rounded-2xl border border-ink-700 bg-ink-900/70 backdrop-blur">
-      <div className="flex items-center justify-between border-b border-ink-700 px-4 py-2.5">
-        <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">Conversación</h2>
-        <span className="font-mono text-[10.5px] text-slate-600">{s.threadId?.slice(0, 12) ?? "—"}</span>
+    <section className="flex min-h-0 flex-col overflow-hidden rounded-3xl border border-brand-line bg-white shadow-card">
+      <div className="flex items-center justify-between border-b border-brand-line px-5 py-3">
+        <h2 className="eyebrow text-brand-ink">Conversación</h2>
+        <span className="font-mono text-[10.5px] text-brand-muted">{s.threadId?.slice(0, 12) ?? "—"}</span>
       </div>
 
-      <div ref={scroller} className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
+      <div ref={scroller} className="flex-1 space-y-3 overflow-y-auto px-5 py-5">
         {!s.items.length && !s.busy && (
-          <div className="mx-auto mt-10 max-w-sm text-center">
-            <p className="mb-4 text-sm text-slate-400">
-              Conversación nueva con <span className="font-semibold text-white">{s.clientId || "…"}</span>. Probá un pedido y mirá cómo decide el agente.
+          <div className="mx-auto mt-10 max-w-md text-center">
+            <h3 className="mb-2 font-display text-[26px] font-black leading-tight tracking-[-0.02em]">
+              Probá un pedido y mirá <span className="text-brand-red">cómo decide</span> el agente
+            </h3>
+            <p className="mb-5 text-[13.5px] text-brand-muted">
+              Conversación nueva con <span className="font-semibold text-brand-ink">{s.clientId || "…"}</span>.
             </p>
             <div className="flex flex-wrap justify-center gap-2">
               {SUGGESTIONS.map((sug) => (
-                <button key={sug} onClick={() => setText(sug)} className="rounded-full border border-ink-600 px-3 py-1 text-[12px] text-slate-300 transition hover:border-model hover:text-white">
+                <button key={sug} onClick={() => setText(sug)} className="btn-outline py-1.5 text-[12.5px]">
                   {sug}
                 </button>
               ))}
@@ -63,16 +66,16 @@ export default function ChatPanel({ s, stats, liveMs }: { s: AgentSession; stats
           {s.items.map((item) => (
             <motion.div key={item.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}>
               {item.kind === "user" && (
-                <div className="ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-gradient-to-br from-model/30 to-model/10 px-3.5 py-2 text-[13.5px] text-slate-100 ring-1 ring-model/30">
+                <div className="ml-auto w-fit max-w-[85%] rounded-3xl rounded-br-md bg-brand-ink px-4 py-2.5 text-[13.5px] text-white">
                   {item.text}
                   {item.videos?.map((v) => (
-                    <div key={v.id} className="mt-1 text-[11.5px] text-slate-400">▶ {v.filename} · {formatDuration(v.duration_s)} · {formatSize(v.size_bytes)}</div>
+                    <div key={v.id} className="mt-1 text-[11.5px] text-white/60">▶ {v.filename} · {formatDuration(v.duration_s)} · {formatSize(v.size_bytes)}</div>
                   ))}
                 </div>
               )}
               {item.kind === "agent" && (
                 <div className="max-w-[92%]">
-                  <div className="rounded-2xl rounded-bl-sm border border-ink-600 bg-ink-850 px-3.5 py-2.5 text-[13.5px] leading-relaxed text-slate-200">
+                  <div className="rounded-3xl rounded-bl-md bg-brand-soft px-4 py-3 text-[13.5px] leading-relaxed text-brand-ink">
                     <Markdown text={item.text} />
                   </div>
                   {item.turn !== undefined && stats[item.turn] && (
@@ -81,8 +84,12 @@ export default function ChatPanel({ s, stats, liveMs }: { s: AgentSession; stats
                 </div>
               )}
               {item.kind === "ideas" && <IdeaCards ideas={item.ideas} />}
-              {item.kind === "notice" && <div className="mx-auto w-fit rounded-full border border-dashed border-pause/50 px-3 py-1 text-center text-[12px] text-pause">{item.text}</div>}
-              {item.kind === "error" && <div className="rounded-xl border border-bad/50 bg-bad/5 px-3 py-2 text-[12.5px] text-bad">{item.text}</div>}
+              {item.kind === "notice" && (
+                <div className="mx-auto w-fit rounded-full border border-dashed border-brand-ink/25 px-3.5 py-1 text-center text-[12px] text-brand-muted">{item.text}</div>
+              )}
+              {item.kind === "error" && (
+                <div className="rounded-2xl border border-brand-red/30 bg-brand-red/5 px-4 py-2.5 text-[12.5px] text-brand-red">{item.text}</div>
+              )}
               {item.kind === "approval" && (
                 <ApprovalCard requests={item.requests} resolved={item.resolved} busy={s.busy} onResolve={(a, c, e) => s.resolveApproval(item.id, a, c, e)} />
               )}
@@ -92,29 +99,29 @@ export default function ChatPanel({ s, stats, liveMs }: { s: AgentSession; stats
         </AnimatePresence>
 
         {s.busy && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex items-center gap-2 text-[12.5px] text-slate-400">
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex items-center gap-2 text-[12.5px] text-brand-muted">
             <span className="flex gap-1">
               {[0, 1, 2].map((i) => (
-                <motion.i key={i} className="h-1.5 w-1.5 rounded-full bg-model" animate={{ y: [0, -4, 0] }} transition={{ duration: 0.7, repeat: Infinity, delay: i * 0.12 }} />
+                <motion.i key={i} className="h-1.5 w-1.5 rounded-full bg-brand-red" animate={{ y: [0, -4, 0] }} transition={{ duration: 0.7, repeat: Infinity, delay: i * 0.12 }} />
               ))}
             </span>
-            El agente está trabajando… <span className="font-mono text-model">{liveMs !== null ? ms(liveMs) : ""}</span>
+            El agente está trabajando… <span className="font-mono text-brand-red">{liveMs !== null ? ms(liveMs) : ""}</span>
           </motion.div>
         )}
       </div>
 
       {(s.pendingVideos.length > 0 || s.upload) && (
-        <div className="flex flex-wrap gap-2 border-t border-ink-700 px-4 pt-2">
+        <div className="flex flex-wrap gap-2 border-t border-brand-line px-5 pt-2.5">
           {s.pendingVideos.map((v, i) => (
-            <span key={v.id} className="flex items-center gap-2 rounded-lg border border-ink-600 bg-ink-850 px-2 py-1 text-[11.5px] text-slate-300">
-              ▶ {v.filename} <span className="font-mono text-slate-500">{formatSize(v.size_bytes)}</span>
-              <button onClick={() => s.removeVideo(i)} className="text-slate-500 hover:text-white">✕</button>
+            <span key={v.id} className="flex items-center gap-2 rounded-full border border-brand-line bg-brand-paper px-3 py-1 text-[11.5px]">
+              ▶ {v.filename} <span className="font-mono text-brand-muted">{formatSize(v.size_bytes)}</span>
+              <button onClick={() => s.removeVideo(i)} className="text-brand-muted hover:text-brand-red">✕</button>
             </span>
           ))}
           {s.upload && (
-            <span className="flex items-center gap-2 rounded-lg border border-ink-600 bg-ink-850 px-2 py-1 text-[11.5px] text-slate-300">
+            <span className="flex items-center gap-2 rounded-full border border-brand-line bg-brand-paper px-3 py-1 text-[11.5px]">
               ⏳ {s.upload.name}
-              <span className="h-1 w-20 overflow-hidden rounded-full bg-ink-700"><span className="block h-full bg-tool" style={{ width: `${s.upload.percent}%` }} /></span>
+              <span className="h-1 w-20 overflow-hidden rounded-full bg-brand-line"><span className="block h-full bg-brand-red" style={{ width: `${s.upload.percent}%` }} /></span>
               {s.upload.percent}%
             </span>
           )}
@@ -122,7 +129,7 @@ export default function ChatPanel({ s, stats, liveMs }: { s: AgentSession; stats
       )}
 
       <form
-        className="flex items-end gap-2 border-t border-ink-700 p-3"
+        className="flex items-end gap-2 border-t border-brand-line p-3"
         onSubmit={(e) => {
           e.preventDefault();
           submit();
@@ -134,9 +141,9 @@ export default function ChatPanel({ s, stats, liveMs }: { s: AgentSession; stats
           title="Adjuntar video (MP4 o MOV)"
           disabled={blocked || !!s.upload}
           onClick={() => fileInput.current?.click()}
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-ink-600 text-slate-400 transition hover:border-tool hover:text-tool disabled:opacity-40"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-brand-ink/15 text-lg text-brand-muted transition hover:border-brand-red hover:text-brand-red disabled:opacity-40"
         >
-          ＋
+          +
         </button>
         <textarea
           value={text}
@@ -150,14 +157,14 @@ export default function ChatPanel({ s, stats, liveMs }: { s: AgentSession; stats
           }}
           rows={1}
           placeholder={s.paused ? "Primero aprobá o rechazá la pausa de arriba…" : "Escribí tu pedido… (Enter envía, Shift+Enter salto de línea)"}
-          className="max-h-40 min-h-10 flex-1 resize-none rounded-xl border border-ink-600 bg-ink-850 px-3 py-2.5 text-[13.5px] text-slate-100 outline-none transition placeholder:text-slate-600 focus:border-model focus:shadow-glow disabled:opacity-50"
+          className="max-h-40 min-h-11 flex-1 resize-none rounded-3xl border border-brand-ink/15 bg-brand-paper px-4 py-3 text-[13.5px] text-brand-ink outline-none transition placeholder:text-brand-muted/70 focus:border-brand-red focus:bg-white disabled:opacity-50"
         />
         <button
           type="submit"
           disabled={blocked || !!s.upload || (!text.trim() && !s.pendingVideos.length)}
-          className="h-10 shrink-0 rounded-xl bg-gradient-to-r from-model to-[#6d5dfc] px-4 text-[13px] font-semibold text-white shadow-glow transition hover:brightness-110 disabled:opacity-40 disabled:shadow-none"
+          className="btn-primary h-11 shrink-0 text-[13px]"
         >
-          Enviar
+          Enviar →
         </button>
       </form>
     </section>
@@ -168,14 +175,14 @@ function TurnTag({ index, stats, roundTrip, active, onClick }: { index: number; 
   return (
     <button
       onClick={onClick}
-      className={`mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md px-1.5 py-0.5 font-mono text-[10.5px] transition ${active ? "bg-model/15 text-slate-200" : "text-slate-500 hover:text-slate-300"}`}
+      className={`mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-full px-2.5 py-0.5 font-mono text-[10.5px] transition ${active ? "bg-brand-ink text-white" : "text-brand-muted hover:bg-brand-soft hover:text-brand-ink"}`}
     >
-      <span className="text-model">T{index + 1}</span>
+      <span className={`font-semibold ${active ? "text-white" : "text-brand-red"}`}>T{index + 1}</span>
       <span>{ms(roundTrip ?? stats.serverMs)}</span>
-      <span className="text-pause">{usd(stats.cost)}</span>
+      <span className="font-semibold">{usd(stats.cost)}</span>
       <span>{stats.inputTokens}→{stats.outputTokens} tok</span>
       {stats.models.map((m) => <span key={m}>{modelLabel(m)}</span>)}
-      {stats.tools.length > 0 && <span className="text-tool">{stats.tools.map((t) => t.tool).join(" · ")}</span>}
+      {stats.tools.length > 0 && <span className={active ? "text-white/70" : ""}>{stats.tools.map((t) => t.tool).join(" · ")}</span>}
     </button>
   );
 }

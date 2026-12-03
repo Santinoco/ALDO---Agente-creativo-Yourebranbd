@@ -243,3 +243,13 @@ def test_main_journey_survives_a_restart_and_saves_with_the_changes(provider, st
     assert store.list_ideas(TenantContext("thomyytripodi"), run_id="r") == []
     assert fake.creates == 2
     assert [step.kind for step in outcome.trace] == ["approval", "tool", "model"]
+
+
+def test_the_audit_records_the_approved_edits_and_the_notion_pages(provider, store, fake, audit_log):
+    graph, session, ideas = _paused_on_save(provider, store)
+    provider.turns = [turn("Guardadas.")]
+    resume_turn(graph, session, approved=True, edits={"s": {ideas[0].id: {"title": "Título final"}}})
+
+    decision, result = audit_log.events(TenantContext("tambor"))
+    assert decision.decision == "approved_with_edits" and decision.target_ids == [idea.id for idea in ideas]
+    assert result.ok and result.output_ids == [page["id"] for page in fake.pages]

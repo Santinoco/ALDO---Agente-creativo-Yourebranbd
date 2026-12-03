@@ -39,36 +39,36 @@ export default function RenderCard({ threadId, initial }: { threadId: string; in
 
   const url = api.renderVideoUrl(threadId, status.render_id);
   return (
-    <div className="rounded-xl border border-ink-600 bg-ink-850 p-3.5">
+    <div className="rounded-3xl border border-brand-line bg-white p-5 shadow-card">
       {error ? (
-        <p className="text-[12.5px] text-bad">No se pudo consultar el render. {error}</p>
+        <p className="text-[12.5px] text-brand-red">No se pudo consultar el render. {error}</p>
       ) : status.state === "done" ? (
         <>
-          <h3 className="text-[14px] font-semibold text-white">Video editado</h3>
-          <p className="mb-2 font-mono text-[11px] text-slate-500">{status.render_id} · {formatDuration(status.duration_s)}</p>
+          <h3 className="font-display text-[16px] font-black">Video editado</h3>
+          <p className="mb-2 font-mono text-[11px] text-brand-muted">{status.render_id} · {formatDuration(status.duration_s)}</p>
           <video controls playsInline src={url} className="max-h-[60vh] w-full max-w-xs rounded-lg bg-black" />
-          <a href={url} download={`${status.render_id}.mp4`} className="mt-2 inline-block rounded-lg border border-ink-600 px-3 py-1 text-[12px] text-slate-200 hover:bg-white/5">
+          <a href={url} download={`${status.render_id}.mp4`} className="btn-outline mt-3 inline-block py-1.5 text-[12px]">
             Descargar
           </a>
         </>
       ) : status.state === "failed" ? (
         <>
-          <h3 className="text-[14px] font-semibold text-bad">El render falló</h3>
-          <p className="text-[12.5px] text-slate-300">{status.error ?? "sin detalle"}</p>
+          <h3 className="font-display text-[16px] font-black text-brand-red">El render falló</h3>
+          <p className="text-[12.5px] text-brand-ink">{status.error ?? "sin detalle"}</p>
         </>
       ) : (
         <>
-          <h3 className="text-[14px] font-semibold text-white">Renderizando el video…</h3>
-          <p className="text-[12px] text-slate-400">
+          <h3 className="font-display text-[16px] font-black">Renderizando el video…</h3>
+          <p className="text-[12px] text-brand-muted">
             {status.render_id} · {status.state === "queued" ? "en cola" : "en curso"} · {elapsed} s. Podés seguir conversando.
           </p>
-          <div className="mt-2 h-1 overflow-hidden rounded-full bg-ink-700">
-            <div className="h-full w-1/3 animate-[shimmer_1.4s_ease-in-out_infinite] rounded-full bg-tool" />
+          <div className="mt-3 h-1 overflow-hidden rounded-full bg-brand-line">
+            <div className="h-full w-1/3 animate-[shimmer_1.4s_ease-in-out_infinite] rounded-full bg-brand-red" />
           </div>
         </>
       )}
       {status.warnings?.length > 0 && (
-        <ul className="mt-2 list-disc pl-5 text-[12px] text-pause">
+        <ul className="mt-2 list-disc pl-5 text-[12px] text-amber-700">
           {status.warnings.map((w, i) => <li key={i}>{w}</li>)}
         </ul>
       )}

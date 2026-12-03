@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     # de storage/, fuera de git: guarda conversaciones con material de clientes.
     # No choca con las carpetas de clientes: un client_id no puede tener puntos.
     checkpoint_path: Path = PROJECT_ROOT / "storage" / "checkpoints.sqlite"
+    # Registro de auditoría de las aprobaciones (core/audit.py). Aparte de los
+    # checkpoints: esos se pueden limpiar, la auditoría no se borra.
+    audit_path: Path = PROJECT_ROOT / "storage" / "audit.sqlite"
     max_video_mb: int = Field(default=500, gt=0)
     # Transcripción local con faster-whisper (ver core/transcription.py).
     # "small" anda bien en español en CPU; "medium" es más preciso y más lento.

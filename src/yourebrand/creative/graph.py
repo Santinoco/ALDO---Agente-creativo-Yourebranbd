@@ -32,11 +32,13 @@ from typing import Annotated, Any, Literal, TypedDict
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.config import get_config
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 from pydantic import BaseModel, Field
 
-from yourebrand.core import llm
+from yourebrand.core import audit, llm
+from yourebrand.core.audit import AuditError, AuditLog
 from yourebrand.core.errors import LLMError
 from yourebrand.core.providers import Message
 from yourebrand.core.reliability import validate_user_text
@@ -92,6 +94,8 @@ class ApprovalDecision(BaseModel):
     # Lo valida la tool, que sabe qué se puede cambiar.
     edits: dict[str, Any] | None = None
     error: str | None = None
+    # La persona aprobó, pero no se pudo registrar en la auditoría: no se ejecuta.
+    audit_failed: bool = False
 
 
 class StepTrace(BaseModel):
@@ -218,6 +222,11 @@ def _rejection_result(tool_name: str, decision: ApprovalDecision) -> ToolResult:
     El pedido queda respondido igual: un historial con un pedido sin resultado
     lo rechaza el proveedor en el turno siguiente.
     """
+    if decision.audit_failed:
+        return ToolResult(ok=False, content=(f"La persona aprobó {tool_name}, pero no se pudo registrar la "
+                                             "aprobación en la auditoría, así que no se ejecutó. Avisale y "
+                                             "que vuelva a pedirlo en un momento."),
+                          metadata={"error_type": "audit_unavailable"})
     if decision.error is not None:
         return ToolResult(ok=False, content=f"No se pidió aprobación porque el pedido no es válido: {decision.error}",
                           metadata={"error_type": "invalid_approval_request"})
@@ -231,6 +240,30 @@ def _rejection_result(tool_name: str, decision: ApprovalDecision) -> ToolResult:
         content=f"La persona no aprobó {tool_name}: no se ejecutó. {advice}{comment}",
         metadata={"error_type": "rejected_by_user"},
     )
+
+
+def _thread_id() -> str:
+    """El id de la conversación del nodo en curso, de la configuración con la que LangGraph lo corre."""
+    return str(get_config().get("configurable", {}).get("thread_id", ""))
+
+
+def _audit_result(audit_log: AuditLog, context: ExecutionContext, thread_id: str, call: ToolCall,
+                  result: ToolResult) -> None:
+    """Registra cómo terminó una acción aprobada. Lo mejor posible: si falla, se avisa en el log.
+
+    No se deshace lo ya escrito afuera: la decisión aprobada sin resultado en la
+    auditoría es la señal de que hay que revisarlo a mano.
+    """
+    output_ids = [str(item) for item in result.metadata.get("page_ids", [])]
+    if result.metadata.get("render_id"):
+        output_ids.append(str(result.metadata["render_id"]))
+    try:
+        audit_log.record_result(context.tenant, thread_id=thread_id, run_id=context.run_id, call_id=call.id,
+                                tool=call.tool_name, ok=result.ok, error=result.metadata.get("error_type"),
+                                output_ids=output_ids)
+    except AuditError as exc:
+        emit(logger, "audit_unavailable", level=logging.ERROR, run_id=context.run_id,
+             client_id=context.tenant.client_id, tool=call.tool_name, error=str(exc))
 
 
 def checkpoint_serializer() -> JsonPlusSerializer:
@@ -257,16 +290,20 @@ def build_graph(
     system_prompt: str | None = None,
     max_steps: int = DEFAULT_MAX_STEPS,
     checkpointer: Any = None,
+    audit_log: AuditLog | None = None,
 ):
     """Arma y compila el grafo del agente.
 
     El registry entra como parámetro para que los tests usen tools de prueba.
     Sin `checkpointer`, la conversación vive en memoria mientras dura el
     proceso (lo usan los tests); la app pasa el de `sqlite_checkpointer`.
+    Sin `audit_log`, las aprobaciones se registran en la auditoría de la app
+    (`core/audit.py`).
     """
     if max_steps < 1:
         raise ValueError("max_steps debe ser al menos 1")
     system = system_prompt if system_prompt is not None else build_agent_system_prompt()
+    audit_log = audit_log if audit_log is not None else audit.get_audit_log()
 
     def call_model(state: AgentState) -> dict[str, Any]:
         tenant = TenantContext(state["client_id"])
@@ -352,6 +389,8 @@ def build_graph(
             # registry.run nunca lanza por un error esperable: lo devuelve como
             # ToolResult(ok=False) y vuelve al modelo como resultado de la tool.
             result = registry.run(call, call_context, AGENT_TOOL_KINDS)
+            if call_context.approved:
+                _audit_result(audit_log, context, _thread_id(), call, result)
             if result.ok and IDEAS_METADATA_KEY in result.metadata:
                 # Las ideas pasan al estado y salen de la metadata: el modelo ya
                 # las ve en el contenido, y guardarlas también en el historial
@@ -404,9 +443,24 @@ def build_graph(
         answer = interrupt({"requests": requests})
         approved, comment = bool(answer["approved"]), answer.get("comment")
         edits = answer.get("edits") or {}  # por call_id: cada pedido, con sus cambios
+        calls = {call.id: call for call in state["messages"][-1].tool_calls}
         for request in requests:
-            decisions[request["call_id"]] = ApprovalDecision(approved=approved, comment=comment,
-                                                             edits=edits.get(request["call_id"]))
+            call = calls[request["call_id"]]
+            decision = ApprovalDecision(approved=approved, comment=comment, edits=edits.get(call.id))
+            # La decisión queda registrada antes de ejecutar nada. Si no se puede
+            # registrar, una aprobación no vale: sin constancia no se escribe afuera.
+            try:
+                audit_log.record_decision(
+                    context.tenant, thread_id=_thread_id(), run_id=context.run_id, call_id=call.id,
+                    tool=call.tool_name,
+                    decision=("approved_with_edits" if decision.edits else "approved") if approved else "rejected",
+                    has_comment=comment is not None, arguments=call.arguments, edits=decision.edits)
+            except AuditError as exc:
+                emit(logger, "audit_unavailable", level=logging.ERROR, run_id=context.run_id,
+                     client_id=context.tenant.client_id, tool=call.tool_name, error=str(exc))
+                if approved:
+                    decision = decision.model_copy(update={"approved": False, "audit_failed": True})
+            decisions[call.id] = decision
         emit(logger, "approval_resolved", run_id=context.run_id, client_id=context.tenant.client_id,
              tools=[request["tool"] for request in requests], approved=approved,
              has_comment=comment is not None, edited=bool(edits))

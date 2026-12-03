@@ -2,7 +2,7 @@
 // son los de LangGraph más una tarjeta por tool; la reproducción enciende cada
 // nodo y manda una partícula por la arista que recorrió el turno.
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import {
   BaseEdge,
   Background,
@@ -15,6 +15,8 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
+  useReactFlow,
+  useStore,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { motion } from "framer-motion";
@@ -76,8 +78,8 @@ function AgentNode({ data }: NodeProps<Node<NodeData>>) {
       transition={{ type: "spring", stiffness: 320, damping: 22 }}
       className={`relative rounded-xl border px-3 py-2 backdrop-blur ${data.isTool ? "min-w-[150px]" : "min-w-[130px]"}`}
       style={{
-        background: active ? `${color}22` : "rgba(16,19,28,.92)",
-        borderColor: visited ? color : "#2a3045",
+        background: active ? `${color}22` : "rgba(27,26,26,.96)",
+        borderColor: visited ? color : "#454343",
         boxShadow: active ? `0 0 0 1px ${color}, 0 0 28px ${color}88` : visited ? `0 0 12px ${color}33` : "none",
       }}
     >
@@ -119,14 +121,14 @@ type EdgeData = { state: "idle" | "visited" | "active"; color: string; pulse: nu
 function FlowEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps<Edge<EdgeData>>) {
   const [path] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
   const state = data?.state ?? "idle";
-  const color = data?.color ?? "#3b4360";
+  const color = data?.color ?? "#5a5857";
   return (
     <>
       <BaseEdge
         id={id}
         path={path}
         style={{
-          stroke: state === "idle" ? "#2a3045" : color,
+          stroke: state === "idle" ? "#454343" : color,
           strokeWidth: state === "active" ? 2.4 : state === "visited" ? 1.6 : 1,
           strokeDasharray: state === "idle" ? "4 4" : undefined,
           opacity: state === "idle" ? 0.7 : 1,
@@ -274,9 +276,26 @@ function GraphInner({ path, cursor, live, extraTools }: Props) {
       panOnDrag
       minZoom={0.4}
     >
-      <Background color="#1e2333" gap={22} size={1.2} />
+      <Background color="#3a3939" gap={22} size={1.2} />
+      <AutoFit />
     </ReactFlow>
   );
+}
+
+/**
+ * `fitView` de React Flow encuadra solo al montar. Como el panel cambia de alto
+ * al prender o apagar vistas, se vuelve a encuadrar cada vez que cambia el tamaño.
+ */
+function AutoFit() {
+  const { fitView } = useReactFlow();
+  const width = useStore((st) => st.width);
+  const height = useStore((st) => st.height);
+  useEffect(() => {
+    if (!width || !height) return;
+    const id = requestAnimationFrame(() => fitView({ padding: 0.12, duration: 250 }));
+    return () => cancelAnimationFrame(id);
+  }, [width, height, fitView]);
+  return null;
 }
 
 export default function GraphView(props: Props) {

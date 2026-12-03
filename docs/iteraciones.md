@@ -191,7 +191,17 @@ Es la iteración más pesada y la que más pesa en la nota: sin ella no hay dise
   - Pasos por turno y cortes por el tope de pasos; los reintentos se cuentan aparte.
   - Estado "no evaluable" (falla del proveedor, falta de evidencia), que no cuenta como aprobado ni como desaprobado.
   - Versión de lo ejecutado: commit de git y versión de cada skill, además de los modelos que ya se guardan.
+
+  Estado (2/12): hecho, salvo la corrida real. Detalles:
+  - Una sola tabla de precios en `core/pricing.py`. La API la publica en `GET /pricing` y el Observatorio la lee al arrancar, en lugar de tener su propia copia.
+  - El artifact suma `run_config` (commit, cambios sin commitear, versión de cada skill, modelos, fecha de precios y huella de `cases.json`), y en el resumen: cobertura, latencia p50 y p95 con la cantidad de turnos, costo total y por caso exitoso, llamadas sin precio, pasos, cortes por tope y reintentos.
+  - Cada caso queda como pasó, falló o no evaluable. Solo las fallas del proveedor (límite de uso, timeout, configuración) lo hacen no evaluable; una respuesta cortada o inválida sigue siendo una falla del agente.
 - Registro de auditoría en `core/`, aparte de la traza: quién aprobó o rechazó qué versión, cuándo y con qué resultado (por ejemplo, el id de la página creada en Notion). Durable, por `client_id`, en el mismo SQLite o en un JSONL. La traza se puede perder o muestrear; la auditoría no.
+
+  Estado (3/12): hecho, en `core/audit.py`.
+  - Se guarda en SQLite y no en JSONL, para poder consultarla con SQL. Va en `storage/audit.sqlite` (`AUDIT_PATH`), aparte de los checkpoints: esos se pueden limpiar, la auditoría no. Es una sola tabla, `audit_events`, con `client_id`, y las lecturas siempre filtran por cliente. El SQL es estándar para migrar a Postgres (Supabase) en el servidor.
+  - Por cada acción con aprobación se registran dos eventos. La decisión (aprobó, aprobó con cambios o rechazó) se registra antes de ejecutar; si no se puede registrar, la acción no corre (`audit_unavailable`). El resultado se registra con los ids de las páginas de Notion o del render, y si falla solo se avisa en el log.
+  - No guarda contenido: solo ids y una huella de los datos aprobados, con los cambios de la persona. Una restricción de unicidad (turno, pedido, tipo) evita duplicados si el grafo repite un nodo. El campo `actor` queda vacío hasta que haya usuarios.
 
 **No implementar todavía:**
 - Autenticación y permisos.

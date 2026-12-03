@@ -313,16 +313,17 @@ export const TONE_TEXT: Record<Tone, string> = {
   pause: "text-pause",
   good: "text-good",
   bad: "text-bad",
-  neutral: "text-slate-400",
-  data: "text-sky-300",
+  neutral: "text-stone-400",
+  data: "text-stone-300",
 };
 
+// Mismos valores que tailwind.config.js: el rojo de marca es el modelo.
 export const TONE_HEX: Record<Tone, string> = {
-  model: "#8b7cff",
-  tool: "#2dd4bf",
-  pause: "#fbbf24",
-  good: "#4ade80",
-  bad: "#f87171",
-  neutral: "#94a3b8",
-  data: "#7dd3fc",
+  model: "#ef3b36",
+  tool: "#f2efe9",
+  pause: "#f5b82e",
+  good: "#3ecf7a",
+  bad: "#fb8a4c",
+  neutral: "#9c9896",
+  data: "#c9c3bb",
 };

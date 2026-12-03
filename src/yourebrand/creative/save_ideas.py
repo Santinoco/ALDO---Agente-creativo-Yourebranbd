@@ -107,6 +107,7 @@ def save_ideas_tool(args: dict[str, Any], ctx: ExecutionContext, *, store: Notio
                           f"{', '.join(foreign)}. No se guardó nada.", metadata={"error_type": "invalid_edits"})
 
     results: list[dict[str, Any]] = []
+    page_ids: list[str] = []  # para la auditoría: qué páginas de Notion quedaron con esta aprobación
     failure: NotionError | None = None
     for idea in ideas:
         if failure is not None:
@@ -123,6 +124,7 @@ def save_ideas_tool(args: dict[str, Any], ctx: ExecutionContext, *, store: Notio
             failure = exc
             results.append({"idea_id": idea.id, "estado": "no se guardó"})
             continue
+        page_ids.append(saved.page_id)
         results.append({
             "idea_id": idea.id,
             "titulo": final.title,
@@ -147,6 +149,6 @@ def save_ideas_tool(args: dict[str, Any], ctx: ExecutionContext, *, store: Notio
     return ToolResult(
         ok=failure is None,
         content=json.dumps(content, ensure_ascii=False),
-        metadata={"saved": saved_count, "requested": len(ideas),
+        metadata={"saved": saved_count, "requested": len(ideas), "page_ids": page_ids,
                   **({"error_type": type(failure).__name__} if failure else {})},
     )

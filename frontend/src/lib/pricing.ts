@@ -1,26 +1,38 @@
-// Precios por millón de tokens, en dólares. La API no calcula costo: el front
-// lo estima con los tokens reales de cada llamada y esta tabla.
+// Precios por millón de tokens, en dólares. Los proveedores no devuelven el
+// costo de una llamada: el front lo estima con los tokens reales y la tabla
+// de precios del backend (src/yourebrand/core/pricing.py), la única del
+// proyecto. Se pide una vez al arrancar (GET /pricing), antes de dibujar.
 //
-// Verificados el 1/12/2026. Los precios cambian seguido: revisarlos antes de
-// mostrar números en la entrega.
-//  - Gemini 3.8 Flash: tarifa introductoria hasta el 31/12/2026; desde el
-//    1/1/2027 pasa a $1.50 / $7.50.
-//  - El plan gratuito de Gemini no cobra: estos números son lo que costaría
-//    en el plan pago.
-// Se busca por prefijo: "gemini-3.8-flash-001" usa la fila de "gemini-3.8-flash".
+// Si la API no responde, la tabla queda vacía: los costos se muestran como
+// "sin precio" en vez de inventar un número.
+import { API_BASE } from "./api";
+
 export interface Price {
   input: number;
   output: number;
   label: string;
 }
 
-export const PRICES: Record<string, Price> = {
-  "gemini-3.8-flash": { input: 0.75, output: 3.75, label: "Gemini 3.8 Flash" },
-  "gemini-3.5-flash-lite": { input: 0.3, output: 2.5, label: "Gemini 3.5 Flash-Lite" },
-  "claude-opus-5-5": { input: 4, output: 20, label: "Claude Opus 5.5" },
-  "claude-sonnet-5-5": { input: 2, output: 10, label: "Claude Sonnet 5.5" },
-  "claude-haiku-5-5": { input: 0.1, output: 0.5, label: "Claude Haiku 5.5" },
-};
+let PRICES: Record<string, Price> = {};
+let verifiedAt: string | null = null;
+
+/** Trae la tabla del backend. Nunca falla: sin tabla, los costos quedan sin precio. */
+export async function loadPrices(): Promise<void> {
+  try {
+    const response = await fetch(`${API_BASE}/pricing`);
+    if (!response.ok) return;
+    const data = (await response.json()) as { verified_at: string; prices: Record<string, Price> };
+    PRICES = data.prices;
+    verifiedAt = data.verified_at;
+  } catch {
+    /* sin API: sin precios */
+  }
+}
+
+/** Fecha en que se verificaron los precios, o null si no se pudo leer la tabla. */
+export function pricesVerifiedAt(): string | null {
+  return verifiedAt;
+}
 
 export function priceFor(model: string | undefined | null): Price | null {
   if (!model) return null;

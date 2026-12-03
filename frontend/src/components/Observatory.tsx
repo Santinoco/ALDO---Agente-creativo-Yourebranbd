@@ -16,9 +16,9 @@ import Timeline from "./Timeline";
 type View = "graph" | "trace" | "usage";
 
 const VIEWS: { id: View; label: string; hint: string; color: string }[] = [
-  { id: "graph", label: "Grafo", hint: "Recorrido del turno por el grafo del agente", color: "#8b7cff" },
-  { id: "trace", label: "Traza", hint: "Cascada de tiempos y eventos del turno", color: "#2dd4bf" },
-  { id: "usage", label: "Uso", hint: "Costo, tokens y latencia por turno y por modelo", color: "#fbbf24" },
+  { id: "graph", label: "Grafo", hint: "Recorrido del turno por el grafo del agente", color: "#ef3b36" },
+  { id: "trace", label: "Traza", hint: "Cascada de tiempos y eventos del turno", color: "#f5b82e" },
+  { id: "usage", label: "Uso", hint: "Costo, tokens y latencia por turno y por modelo", color: "#3ecf7a" },
 ];
 
 const VIEWS_KEY = "observatorio.views";
@@ -35,18 +35,18 @@ function loadViews(): View[] {
 
 function Panel({ title, right, children, className = "" }: { title: string; right?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <section className={`flex min-h-0 flex-col rounded-2xl border border-ink-700 bg-ink-900/70 backdrop-blur ${className}`}>
-      <div className="flex items-center justify-between gap-2 border-b border-ink-700 px-4 py-2">
-        <h2 className="shrink-0 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">{title}</h2>
+    <section className={`dark-scroll flex min-h-0 flex-col rounded-3xl border border-ink-800 bg-ink-900 text-stone-200 shadow-card ${className}`}>
+      <div className="flex items-center justify-between gap-2 border-b border-ink-700 px-5 py-2.5">
+        <h2 className="eyebrow shrink-0 text-stone-200">{title}</h2>
         {right}
       </div>
-      <div className="min-h-0 flex-1 p-3">{children}</div>
+      <div className="min-h-0 flex-1 p-4">{children}</div>
     </section>
   );
 }
 
 function SubTitle({ children }: { children: React.ReactNode }) {
-  return <div className="mb-1.5 text-[10px] font-medium uppercase tracking-wider text-slate-500">{children}</div>;
+  return <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-stone-500">{children}</div>;
 }
 
 export default function Observatory({ s, stats, liveMs }: { s: AgentSession; stats: TurnStats[]; liveMs: number | null }) {
@@ -78,7 +78,7 @@ export default function Observatory({ s, stats, liveMs }: { s: AgentSession; sta
         <button
           key={i}
           onClick={() => s.setSelectedTurn(i)}
-          className={`rounded-md px-1.5 py-0.5 font-mono text-[10.5px] transition ${s.selectedTurn === i ? "bg-model text-white" : "text-slate-500 hover:bg-white/5 hover:text-slate-200"}`}
+          className={`rounded-full px-2 py-0.5 font-mono text-[10.5px] transition ${s.selectedTurn === i ? "bg-brand-red text-white" : "text-stone-400 hover:bg-white/5 hover:text-white"}`}
           title={t.userText ?? ""}
         >
           T{i + 1}
@@ -97,13 +97,13 @@ export default function Observatory({ s, stats, liveMs }: { s: AgentSession; sta
             <button
               disabled={!path.length || live}
               onClick={replay.playing ? replay.pause : replay.play}
-              className="rounded-md border border-ink-600 px-2 py-0.5 text-[11px] text-slate-200 transition hover:border-model disabled:opacity-40"
+              className="rounded-full bg-brand-red px-3 py-0.5 text-[11px] font-semibold text-white transition hover:bg-brand-redHover disabled:opacity-40"
             >
               {replay.playing ? "❚❚ Pausa" : "▶ Reproducir"}
             </button>
             <button
               onClick={() => replay.setSpeed(replay.speed === 1 ? 2 : replay.speed === 2 ? 0.5 : 1)}
-              className="w-10 rounded-md border border-ink-600 px-1 py-0.5 font-mono text-[11px] text-slate-400 hover:text-white"
+              className="w-10 rounded-full border border-ink-600 px-1 py-0.5 font-mono text-[11px] text-stone-400 hover:text-white"
               title="Velocidad de reproducción"
             >
               {replay.speed}x
@@ -209,8 +209,8 @@ export default function Observatory({ s, stats, liveMs }: { s: AgentSession; sta
   return (
     <div className="flex min-h-0 flex-col gap-3">
       <div className="flex items-center gap-2">
-        <span className="text-[11px] uppercase tracking-[0.14em] text-slate-500">Ver</span>
-        <div className="flex gap-1 rounded-xl border border-ink-700 bg-ink-900/70 p-1">
+        <span className="eyebrow text-brand-ink">Ver</span>
+        <div className="flex gap-1 rounded-full border border-brand-line bg-white p-1 shadow-card">
           {VIEWS.map((v) => {
             const on = views.includes(v.id);
             return (
@@ -219,16 +219,16 @@ export default function Observatory({ s, stats, liveMs }: { s: AgentSession; sta
                 onClick={() => toggle(v.id)}
                 onDoubleClick={() => only(v.id)}
                 title={`${v.hint}. Doble clic: ver solo esta.`}
-                className={`relative flex items-center gap-1.5 rounded-lg px-3 py-1 text-[12.5px] transition ${on ? "text-white" : "text-slate-500 hover:text-slate-200"}`}
+                className={`relative flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[12.5px] font-semibold transition ${on ? "text-white" : "text-brand-muted hover:text-brand-ink"}`}
               >
-                {on && <motion.span layoutId={`view-bg-${v.id}`} className="absolute inset-0 rounded-lg" style={{ background: `${v.color}26`, boxShadow: `inset 0 0 0 1px ${v.color}66` }} />}
-                <span className="relative h-2 w-2 rounded-full" style={{ background: on ? v.color : "#3b4360" }} />
+                {on && <motion.span layoutId={`view-bg-${v.id}`} className="absolute inset-0 rounded-full bg-brand-ink" />}
+                <span className="relative h-2 w-2 rounded-full" style={{ background: on ? v.color : "#c9c6c4" }} />
                 <span className="relative">{v.label}</span>
               </button>
             );
           })}
         </div>
-        <span className="ml-auto hidden text-[10.5px] text-slate-600 xl:block">clic: mostrar u ocultar · doble clic: solo esa vista</span>
+        <span className="ml-auto hidden text-[10.5px] text-brand-muted xl:block">clic: mostrar u ocultar · doble clic: solo esa vista</span>
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-3">

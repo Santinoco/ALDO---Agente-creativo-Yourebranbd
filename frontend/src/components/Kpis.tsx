@@ -3,6 +3,7 @@
 import { animate, motion, useMotionValue, useTransform } from "framer-motion";
 import { useEffect } from "react";
 import { int, usd } from "../lib/format";
+import { pricesVerifiedAt } from "../lib/pricing";
 import { ms, type TurnStats } from "../lib/trace";
 import type { TurnRecord } from "../lib/types";
 
@@ -18,10 +19,10 @@ function Counter({ value, format }: { value: number; format: (v: number) => stri
 
 function Kpi({ label, children, accent, hint }: { label: string; children: React.ReactNode; accent: string; hint?: string }) {
   return (
-    <div className="relative overflow-hidden rounded-xl border border-ink-700 bg-ink-850/80 px-3 py-2" title={hint}>
-      <div className="absolute inset-x-0 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${accent}, transparent)` }} />
-      <div className="text-[10px] uppercase tracking-wider text-slate-500">{label}</div>
-      <div className="font-mono text-[17px] leading-tight text-slate-100">{children}</div>
+    <div className="relative overflow-hidden rounded-2xl border border-brand-line bg-white px-4 py-2.5 shadow-card" title={hint}>
+      <div className="absolute inset-y-3 left-0 w-[3px] rounded-r" style={{ background: accent }} />
+      <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-brand-muted">{label}</div>
+      <div className="font-display text-[20px] font-extrabold leading-tight tracking-[-0.01em] text-brand-ink">{children}</div>
     </div>
   );
 }
@@ -36,19 +37,19 @@ export default function Kpis({ turns, stats, liveMs }: { turns: TurnRecord[]; st
   const unpriced = [...new Set(stats.flatMap((s) => s.unpricedModels))];
   return (
     <div className="grid grid-cols-3 gap-2 lg:grid-cols-6">
-      <Kpi label="Turnos" accent="#94a3b8"><Counter value={turns.length} format={(v) => int(Math.round(v))} /></Kpi>
-      <Kpi label="Costo estimado" accent="#fbbf24" hint={unpriced.length ? `Sin precio para: ${unpriced.join(", ")}` : "Tokens reales × tabla de precios (src/lib/pricing.ts)"}>
+      <Kpi label="Turnos" accent="#272626"><Counter value={turns.length} format={(v) => int(Math.round(v))} /></Kpi>
+      <Kpi label="Costo estimado" accent="#d30805" hint={unpriced.length ? `Sin precio para: ${unpriced.join(", ")}` : `Tokens reales × tabla de precios del backend (verificada el ${pricesVerifiedAt() ?? "?"})`}>
         <Counter value={cost} format={(v) => usd(v)} />
       </Kpi>
-      <Kpi label="Tokens in / out" accent="#8b7cff">
+      <Kpi label="Tokens in / out" accent="#272626">
         <Counter value={input} format={(v) => int(Math.round(v))} />
-        <span className="text-slate-500"> / </span>
+        <span className="text-brand-muted"> / </span>
         <Counter value={output} format={(v) => int(Math.round(v))} />
       </Kpi>
-      <Kpi label="Llamadas a modelos" accent="#c4b5fd"><Counter value={calls} format={(v) => int(Math.round(v))} /></Kpi>
-      <Kpi label="Tools ejecutadas" accent="#2dd4bf"><Counter value={toolCalls} format={(v) => int(Math.round(v))} /></Kpi>
-      <Kpi label={liveMs !== null ? "Turno en curso" : "Latencia media"} accent={liveMs !== null ? "#4ade80" : "#7dd3fc"}>
-        {liveMs !== null ? <span className="text-good">{ms(liveMs)}</span> : <Counter value={avg} format={(v) => ms(v)} />}
+      <Kpi label="Llamadas a modelos" accent="#d30805"><Counter value={calls} format={(v) => int(Math.round(v))} /></Kpi>
+      <Kpi label="Tools ejecutadas" accent="#272626"><Counter value={toolCalls} format={(v) => int(Math.round(v))} /></Kpi>
+      <Kpi label={liveMs !== null ? "Turno en curso" : "Latencia media"} accent={liveMs !== null ? "#d30805" : "#272626"}>
+        {liveMs !== null ? <span className="text-brand-red">{ms(liveMs)}</span> : <Counter value={avg} format={(v) => ms(v)} />}
       </Kpi>
     </div>
   );

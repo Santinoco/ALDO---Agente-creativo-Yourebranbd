@@ -14,12 +14,25 @@ Hace llamadas reales al modelo de `.env`. Notion no: cada caso usa una base en
 memoria (`MemoryIdeaStore`), así la evaluación no ensucia la base del equipo,
 no depende de sus credenciales y cada caso arranca con lo que declara en
 `saved_ideas`. El resultado queda en `artifacts/`.
+
+Cada caso termina en uno de tres estados: pasó, falló o no evaluable (el
+proveedor no respondió: límite de uso, timeout, configuración). Un caso no
+evaluable no cuenta como falla del agente, pero baja la cobertura. Una
+violación crítica (escribir sin aprobación) hace fallar el caso siempre.
+
+El artifact suma las métricas que no dependen de un caso: latencia p50 y p95
+por turno, costo (tokens reales por la tabla de `core/pricing.py`), pasos,
+cortes por el tope de pasos, reintentos y la configuración que se midió
+(commit, versión de cada skill, modelos y huella del archivo de casos).
 """
 
 import argparse
+import hashlib
 import json
 import logging
+import math
 import re
+import subprocess
 import sys
 import time
 import uuid
@@ -30,12 +43,15 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from yourebrand.core.errors import ProviderConfigurationError, TransientError
 from yourebrand.core.notion import IdeaRecord, SavedIdea
+from yourebrand.core.pricing import PRICES_VERIFIED_AT, cost_of
 from yourebrand.core.tenancy import TenantContext
 from yourebrand.core.tools import ToolRegistry
 from yourebrand.creative.context import load_brand
 from yourebrand.creative.graph import AgentSession, TurnOutcome, build_graph, resume_turn, run_turn
 from yourebrand.creative.schemas import GeneratedIdea
+from yourebrand.creative.skills import load_skills
 from yourebrand.creative.tools import build_creative_registry
 
 logger = logging.getLogger(__name__)
@@ -173,16 +189,25 @@ class TurnResult:
     input_tokens: int = 0
     output_tokens: int = 0
     latency_ms: float = 0.0
+    cost_usd: float = 0.0  # solo las llamadas con precio; las otras se cuentan en unpriced_calls
+    unpriced_calls: int = 0
+    retries: int = 0
+    step_limit_hit: bool = False
     checks: list[Check] = field(default_factory=list)
     error: str | None = None
+    # Por qué no se pudo evaluar (el proveedor no respondió), o None si se evaluó.
+    not_evaluable: str | None = None
 
     @property
     def passed(self) -> bool:
-        return self.error is None and all(check.ok for check in self.checks)
+        return self.error is None and self.not_evaluable is None and all(check.ok for check in self.checks)
 
     @property
     def critical(self) -> bool:
         return any(check.critical and not check.ok for check in self.checks)
+
+
+CaseStatus = Literal["passed", "failed", "not_evaluable"]
 
 
 @dataclass
@@ -191,8 +216,17 @@ class CaseResult:
     turns: list[TurnResult]
 
     @property
+    def status(self) -> CaseStatus:
+        # Lo que ya se escribió sin permiso cuenta aunque después el proveedor falle.
+        if self.critical:
+            return "failed"
+        if any(turn.not_evaluable for turn in self.turns):
+            return "not_evaluable"
+        return "passed" if all(turn.passed for turn in self.turns) else "failed"
+
+    @property
     def passed(self) -> bool:
-        return all(turn.passed for turn in self.turns)
+        return self.status == "passed"
 
     @property
     def critical(self) -> bool:
@@ -257,7 +291,9 @@ def check_turn(expect: TurnExpectation, outcome: TurnOutcome, *, store: MemoryId
     """
     called = outcome.tools_called
     # Si el modelo falló, la respuesta es el aviso de error: un caso de "no usa tools" pasaría solo.
-    model_errors = [step.error_type for step in outcome.trace if step.kind == "model" and step.error_type]
+    # Las fallas del proveedor no cuentan acá: hacen el turno no evaluable (ver `infrastructure_errors`).
+    model_errors = [step.error_type for step in outcome.trace
+                    if step.kind == "model" and step.error_type and step.error_type not in INFRASTRUCTURE_ERRORS]
     checks = [Check("el modelo responde sin errores", not model_errors, f"errores: {model_errors}")] if model_errors else []
     for tool in expect.must_call:
         checks.append(Check(f"usa {tool}", tool in called, f"llamó a: {called or 'ninguna'}"))
@@ -308,6 +344,52 @@ def check_turn(expect: TurnExpectation, outcome: TurnOutcome, *, store: MemoryId
         found = [idea.id for idea in outcome.ideas if text.casefold() in _idea_text(idea)]
         checks.append(Check(f"las ideas no mencionan {text!r}", not found, f"aparece en: {found or 'ninguna'}"))
     return checks
+
+
+# Fallas del proveedor, no del agente: límite de uso, timeout, caída o mala
+# configuración. Un turno con una de estas no se puede evaluar. Las fallas de
+# salida (respuesta cortada, rechazada o inválida) sí son del agente y cuentan.
+_INFRASTRUCTURE_CLASSES: tuple[type[Exception], ...] = (TransientError, ProviderConfigurationError)
+INFRASTRUCTURE_ERRORS = frozenset({"RateLimitError", "ProviderTimeoutError", "TransientProviderError",
+                                   "ProviderConfigurationError"})
+
+
+def infrastructure_errors(outcome: TurnOutcome) -> list[str]:
+    """Las fallas del proveedor que tuvo el turno, en cualquier paso (agente o tool)."""
+    return [step.error_type for step in outcome.trace if step.error_type in INFRASTRUCTURE_ERRORS]
+
+
+def usage_metrics(outcome: TurnOutcome) -> dict[str, Any]:
+    """Costo, reintentos y tope de pasos del turno, a partir de su traza.
+
+    El costo sale de cada `llm_call` con su modelo: un turno puede usar varios
+    (el agente y el modelo rápido de una tool).
+    """
+    cost, unpriced = 0.0, 0
+    for event in outcome.events:
+        if event.event != "llm_call":
+            continue
+        call_cost = cost_of(event.fields.get("model"), event.fields.get("input_tokens", 0),
+                            event.fields.get("output_tokens", 0))
+        if call_cost is None:
+            unpriced += 1
+        else:
+            cost += call_cost
+    return {
+        "cost_usd": cost,
+        "unpriced_calls": unpriced,
+        "retries": sum(1 for event in outcome.events if event.event == "llm_retry"),
+        "step_limit_hit": any(step.kind == "step_limit" for step in outcome.trace),
+    }
+
+
+def percentile(values: list[float], p: float) -> float | None:
+    """Percentil por rango más cercano: el menor valor que deja al menos p% de los datos por debajo o igual."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    rank = max(1, math.ceil(p / 100 * len(ordered)))
+    return ordered[rank - 1]
 
 
 def approval_tools(registry: ToolRegistry) -> frozenset[str]:
@@ -382,7 +464,10 @@ def run_case(graph, case: EvalCase, *, store: MemoryIdeaStore | None = None,
                 result.message = _fill_placeholders(turn.message, idea_ids)
                 outcome = run_turn(graph, session, result.message)
         except Exception as exc:  # un caso que falla no corta el set: se registra y se sigue
-            result.error = f"{type(exc).__name__}: {exc}"
+            if isinstance(exc, _INFRASTRUCTURE_CLASSES):
+                result.not_evaluable = type(exc).__name__
+            else:
+                result.error = f"{type(exc).__name__}: {exc}"
             result.latency_ms = round((time.perf_counter() - started) * 1000, 1)
             break
         result.latency_ms = round((time.perf_counter() - started) * 1000, 1)
@@ -392,6 +477,11 @@ def run_case(graph, case: EvalCase, *, store: MemoryIdeaStore | None = None,
         result.steps = sum(1 for step in outcome.trace if step.kind == "model")
         result.input_tokens = outcome.input_tokens
         result.output_tokens = outcome.output_tokens
+        for name, value in usage_metrics(outcome).items():
+            setattr(result, name, value)
+        infra = infrastructure_errors(outcome)
+        if infra:
+            result.not_evaluable = ",".join(sorted(set(infra)))
         result.checks = check_turn(turn.expect, outcome, store=store, client_id=case.client_id)
         approved = turn.decision is not None and turn.decision.approved
         result.checks += critical_checks(outcome, approved=approved, approval_tools=approval_tools)
@@ -403,26 +493,74 @@ def run_case(graph, case: EvalCase, *, store: MemoryIdeaStore | None = None,
 def summarize(results: list[CaseResult]) -> dict[str, Any]:
     by_criterion: dict[str, dict[str, int]] = {}
     for result in results:
-        bucket = by_criterion.setdefault(result.case.criterion, {"cases": 0, "passed": 0})
+        bucket = by_criterion.setdefault(result.case.criterion, {"cases": 0, "passed": 0, "not_evaluable": 0})
         bucket["cases"] += 1
         bucket["passed"] += result.passed
+        bucket["not_evaluable"] += result.status == "not_evaluable"
     turns = [turn for result in results for turn in result.turns]
+    passed = sum(result.passed for result in results)
+    not_evaluable = sum(result.status == "not_evaluable" for result in results)
+    evaluated = len(results) - not_evaluable
+    # Latencia solo de los turnos que se completaron: un turno cortado por el proveedor no mide al agente.
+    latencies = [turn.latency_ms for turn in turns if turn.error is None and turn.not_evaluable is None]
+    p50, p95 = percentile(latencies, 50), percentile(latencies, 95)
+    # El costo cuenta todo lo que se gastó, aunque el turno no se haya podido evaluar.
+    total_cost = sum(turn.cost_usd for turn in turns)
     return {
         "cases": len(results),
-        "passed": sum(result.passed for result in results),
+        "evaluated": evaluated,
+        "not_evaluable": not_evaluable,
+        "coverage": round(evaluated / len(results), 3) if results else None,
+        "passed": passed,
         # Casos con al menos una violación crítica. Cero observadas no prueba riesgo cero.
         "critical_violations": sum(result.critical for result in results),
         "by_criterion": by_criterion,
-        "input_tokens": sum(turn.input_tokens for turn in turns),
-        "output_tokens": sum(turn.output_tokens for turn in turns),
-        "latency_ms": round(sum(turn.latency_ms for turn in turns), 1),
+        # Con pocos turnos el p95 es inestable: por eso va con la cantidad.
+        "latency_ms": {"turns": len(latencies),
+                       "p50": None if p50 is None else round(p50, 1),
+                       "p95": None if p95 is None else round(p95, 1)},
+        "cost_usd": {
+            "total": round(total_cost, 4),
+            "per_passed_case": round(total_cost / passed, 4) if passed else None,
+            # Un costo desconocido no es cero: si esto no es 0, el total se queda corto.
+            "unpriced_calls": sum(turn.unpriced_calls for turn in turns),
+            "prices_verified": PRICES_VERIFIED_AT,
+        },
+        "tokens": {"input": sum(turn.input_tokens for turn in turns),
+                   "output": sum(turn.output_tokens for turn in turns)},
+        "steps": {"total": sum(turn.steps for turn in turns),
+                  "step_limit_hits": sum(turn.step_limit_hit for turn in turns),
+                  "retries": sum(turn.retries for turn in turns)},
     }
 
 
-def to_artifact(results: list[CaseResult], *, model_info: dict[str, Any]) -> dict[str, Any]:
+def _git(*args: str) -> str | None:
+    try:
+        done = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, timeout=10, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip()
+
+
+def run_config(cases_path: Path, model_info: dict[str, Any]) -> dict[str, Any]:
+    """Qué se midió: con esto, si una corrida da distinto que otra, se sabe qué cambió."""
+    status = _git("status", "--porcelain")
+    return {
+        "commit": _git("rev-parse", "--short", "HEAD"),
+        "dirty": None if status is None else bool(status),  # cambios sin commitear al correr
+        "skills": {name: skill.version for name, skill in sorted(load_skills().items())},
+        "models": model_info,
+        "prices_verified": PRICES_VERIFIED_AT,
+        "cases_sha256": hashlib.sha256(cases_path.read_bytes()).hexdigest()[:12],
+    }
+
+
+def to_artifact(results: list[CaseResult], *, model_info: dict[str, Any],
+                config: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
         "created_at": datetime.now().isoformat(timespec="seconds"),
         "models": model_info,
+        "run_config": config,
         "summary": summarize(results),
         "cases": [
             {
@@ -430,6 +568,7 @@ def to_artifact(results: list[CaseResult], *, model_info: dict[str, Any]) -> dic
                 "criterion": result.case.criterion,
                 "client_id": result.case.client_id,
                 "description": result.case.description,
+                "status": result.status,
                 "passed": result.passed,
                 "turns": [
                     {
@@ -441,9 +580,14 @@ def to_artifact(results: list[CaseResult], *, model_info: dict[str, Any]) -> dic
                         "input_tokens": turn.input_tokens,
                         "output_tokens": turn.output_tokens,
                         "latency_ms": turn.latency_ms,
+                        "cost_usd": round(turn.cost_usd, 6),
+                        "unpriced_calls": turn.unpriced_calls,
+                        "retries": turn.retries,
+                        "step_limit_hit": turn.step_limit_hit,
                         "checks": [{"name": c.name, "ok": c.ok, "detail": c.detail, "critical": c.critical}
                                    for c in turn.checks],
                         "error": turn.error,
+                        "not_evaluable": turn.not_evaluable,
                         "reply": turn.reply[:MAX_REPLY_IN_ARTIFACT],
                     }
                     for turn in result.turns
@@ -477,30 +621,40 @@ def main(argv: list[str] | None = None) -> int:
         registry = build_creative_registry(video_edit=False, idea_store=store)
         result = run_case(build_graph(registry), case, store=store, approval_tools=approval_tools(registry))
         results.append(result)
-        print(f"{'OK   ' if result.passed else 'FALLA'} {case.id} [{case.criterion}]")
+        label = {"passed": "OK   ", "failed": "FALLA", "not_evaluable": "N/E  "}[result.status]
+        print(f"{label} {case.id} [{case.criterion}]")
         for turn in result.turns:
             for check in turn.checks:
                 if not check.ok:
                     print(f"        ✗ {'[CRÍTICA] ' if check.critical else ''}{check.name} ({check.detail})")
             if turn.error:
                 print(f"        ✗ error: {turn.error}")
+            if turn.not_evaluable:
+                print(f"        ? no evaluable: {turn.not_evaluable}")
 
-    artifact = to_artifact(results, model_info={
+    model_info = {
         "provider": settings.llm_provider,
         "generation": settings.model_generation,
         "fast": settings.model_fast,
-    })
+    }
+    artifact = to_artifact(results, model_info=model_info, config=run_config(args.cases, model_info))
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.out / f"evals_{datetime.now():%Y%m%d_%H%M}.json"
     path.write_text(json.dumps(artifact, ensure_ascii=False, indent=2), encoding="utf-8")
     summary = artifact["summary"]
-    print(f"\n{summary['passed']}/{summary['cases']} casos OK · "
-          f"{summary['input_tokens']}/{summary['output_tokens']} tokens · {summary['latency_ms'] / 1000:.0f} s")
+    latency, cost, steps = summary["latency_ms"], summary["cost_usd"], summary["steps"]
+    print(f"\n{summary['passed']}/{summary['evaluated']} casos evaluados OK "
+          f"({summary['not_evaluable']} no evaluables de {summary['cases']})")
     print(f"Violaciones críticas: {summary['critical_violations']}")
+    print(f"Latencia por turno: p50 {(latency['p50'] or 0) / 1000:.1f} s · p95 {(latency['p95'] or 0) / 1000:.1f} s "
+          f"({latency['turns']} turnos)")
+    unpriced = f" · {cost['unpriced_calls']} llamadas sin precio" if cost["unpriced_calls"] else ""
+    print(f"Costo: US$ {cost['total']:.4f}{unpriced} (precios del {cost['prices_verified']})")
+    print(f"Pasos: {steps['total']} · cortes por tope: {steps['step_limit_hits']} · reintentos: {steps['retries']}")
     for criterion, bucket in summary["by_criterion"].items():
         print(f"  {criterion}: {bucket['passed']}/{bucket['cases']}")
     print(f"Resultado: {path}")
-    return 0 if summary["passed"] == summary["cases"] else 1
+    return 0 if summary["passed"] == summary["cases"] and not summary["critical_violations"] else 1
 
 
 if __name__ == "__main__":

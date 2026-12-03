@@ -32,7 +32,7 @@ export default function Timeline({ stats, replayMs, liveMs }: { stats: TurnStats
         <div className="relative h-3 overflow-hidden rounded-full bg-ink-700">
           <motion.div
             className="absolute inset-y-0 w-1/3 rounded-full"
-            style={{ background: "linear-gradient(90deg, transparent, #8b7cff, transparent)" }}
+            style={{ background: "linear-gradient(90deg, transparent, #ef3b36, transparent)" }}
             animate={{ x: ["-100%", "300%"] }}
             transition={{ duration: 1.4, repeat: Infinity, ease: "easeInOut" }}
           />
@@ -90,7 +90,7 @@ export default function Timeline({ stats, replayMs, liveMs }: { stats: TurnStats
             sub: "dentro de la tool",
             start: c.startMs,
             end: c.endMs,
-            color: "#c4b5fd",
+            color: "#ff8a80",
             depth: 1,
             tip: `${c.model} · ${int(c.inputTokens)} → ${int(c.outputTokens)} tok · ${ms(c.latencyMs)} · ${usd(c.cost)}`,
           }),
@@ -141,7 +141,7 @@ export default function Timeline({ stats, replayMs, liveMs }: { stats: TurnStats
                 </span>
               </div>
               {hover === r.key && (
-                <div className="absolute left-[168px] top-7 z-20 rounded-md border border-ink-600 bg-ink-900/95 px-2 py-1 font-mono text-[11px] text-slate-200 shadow-xl">
+                <div className="absolute left-[168px] top-7 z-20 rounded-md border border-ink-600 bg-ink-950/95 px-2 py-1 font-mono text-[11px] text-slate-200 shadow-xl">
                   {r.tip}
                 </div>
               )}

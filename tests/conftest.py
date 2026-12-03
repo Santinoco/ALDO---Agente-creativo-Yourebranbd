@@ -90,3 +90,13 @@ def store(fake):
                            sleep=lambda seconds: fake.__dict__.setdefault("slept", []).append(seconds))
 
 
+
+
+@pytest.fixture(autouse=True)
+def audit_log(tmp_path, monkeypatch):
+    """Ningún test escribe en la auditoría de la app: cada uno tiene la suya, en un archivo temporal."""
+    from yourebrand.core import audit
+
+    log = audit.AuditLog(tmp_path / "audit.sqlite")
+    monkeypatch.setattr(audit, "get_audit_log", lambda: log)
+    return log

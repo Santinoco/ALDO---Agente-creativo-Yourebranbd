@@ -300,3 +300,87 @@ def test_a_critical_violation_is_counted_apart_from_passed_cases():
     ok = evaluation.TurnResult(message="hola", checks=[evaluation.Check("usa x", False)])
     summary = evaluation.summarize([evaluation.CaseResult(case, [bad]), evaluation.CaseResult(case, [ok])])
     assert summary["passed"] == 0 and summary["critical_violations"] == 1
+
+
+def llm_call(model, input_tokens, output_tokens):
+    return TraceEvent(run_id="r", event="llm_call", at_ms=0,
+                      fields={"model": model, "input_tokens": input_tokens, "output_tokens": output_tokens})
+
+
+def test_usage_metrics_price_each_call_with_its_model():
+    from yourebrand.core.pricing import cost_of
+
+    turn = outcome()
+    turn.events.extend([llm_call("claude-sonnet-5-5", 1000, 100), llm_call("claude-haiku-5-5", 500, 50),
+                    llm_call("modelo-nuevo", 10, 10),
+                    TraceEvent(run_id="r", event="llm_retry", at_ms=0, fields={"attempt": 1})])
+    turn.trace.append(StepTrace(run_id="r", kind="step_limit"))
+    metrics = evaluation.usage_metrics(turn)
+    expected = cost_of("claude-sonnet-5-5", 1000, 100) + cost_of("claude-haiku-5-5", 500, 50)
+    assert metrics["cost_usd"] == pytest.approx(expected)
+    # El modelo sin precio no suma cero: se cuenta aparte.
+    assert metrics["unpriced_calls"] == 1
+    assert metrics["retries"] == 1 and metrics["step_limit_hit"]
+
+
+@pytest.mark.parametrize(("values", "p", "expected"), [
+    ([], 50, None), ([5], 95, 5), ([1, 2, 3, 4], 50, 2), (list(range(1, 21)), 95, 19), (list(range(1, 21)), 100, 20)])
+def test_percentile_is_nearest_rank(values, p, expected):
+    assert evaluation.percentile(values, p) == expected
+
+
+def test_a_provider_failure_makes_the_turn_not_evaluable_instead_of_failed():
+    turn = outcome(reply="No pude responder.")
+    turn.trace.append(StepTrace(run_id="r", kind="model", error_type="RateLimitError"))
+    # No es una falla del agente: el check del modelo no la cuenta.
+    assert failed(check_turn(TurnExpectation(), turn)) == []
+    assert evaluation.infrastructure_errors(turn) == ["RateLimitError"]
+
+
+def _case(case_id="c", criterion="tools"):
+    return EvalCase.model_validate({"id": case_id, "criterion": criterion, "client_id": "acme",
+                                    "description": "d", "turns": [{"message": "hola"}]})
+
+
+def test_case_status_and_summary_metrics():
+    ok = evaluation.TurnResult(message="a", latency_ms=1000, cost_usd=0.02, steps=2)
+    bad = evaluation.TurnResult(message="b", latency_ms=3000, cost_usd=0.01, steps=3,
+                                checks=[evaluation.Check("usa x", False)])
+    na = evaluation.TurnResult(message="c", latency_ms=50, cost_usd=0.005, not_evaluable="RateLimitError")
+    critical_then_na = evaluation.TurnResult(
+        message="d", not_evaluable="ProviderTimeoutError",
+        checks=[evaluation.Check("no escribe sin aprobación", False, critical=True)])
+    results = [evaluation.CaseResult(_case("ok"), [ok]), evaluation.CaseResult(_case("bad"), [bad]),
+               evaluation.CaseResult(_case("na"), [na]), evaluation.CaseResult(_case("crit"), [critical_then_na])]
+    assert [r.status for r in results] == ["passed", "failed", "not_evaluable", "failed"]
+
+    summary = evaluation.summarize(results)
+    assert (summary["cases"], summary["evaluated"], summary["not_evaluable"], summary["passed"]) == (4, 3, 1, 1)
+    assert summary["coverage"] == 0.75 and summary["critical_violations"] == 1
+    # La latencia excluye los turnos no evaluables; el costo cuenta todo lo gastado.
+    assert summary["latency_ms"] == {"turns": 2, "p50": 1000, "p95": 3000}
+    assert summary["cost_usd"]["total"] == pytest.approx(0.035)
+    assert summary["cost_usd"]["per_passed_case"] == pytest.approx(0.035)
+    assert summary["steps"]["total"] == 5
+    assert summary["by_criterion"]["tools"] == {"cases": 4, "passed": 1, "not_evaluable": 1}
+
+
+def test_run_case_marks_a_provider_exception_as_not_evaluable(monkeypatch):
+    from yourebrand.core.errors import RateLimitError
+
+    def boom(*args, **kwargs):
+        raise RateLimitError("límite de uso")
+
+    monkeypatch.setattr(evaluation, "run_turn", boom)
+    result = run_case(graph=None, case=_case())
+    assert result.status == "not_evaluable" and result.turns[0].error is None
+
+
+def test_run_config_records_what_was_measured(tmp_path):
+    cases = tmp_path / "cases.json"
+    cases.write_text('{"cases": []}', encoding="utf-8")
+    config = evaluation.run_config(cases, {"provider": "stub"})
+    assert config["skills"]["ugc-video-editing"] == "2.1"
+    assert config["models"] == {"provider": "stub"} and len(config["cases_sha256"]) == 12
+    assert set(config) >= {"commit", "dirty", "prices_verified"}
+    json.dumps(evaluation.to_artifact([], model_info={}, config=config))

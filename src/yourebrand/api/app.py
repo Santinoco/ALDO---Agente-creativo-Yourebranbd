@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from yourebrand.core.config import get_settings
+from yourebrand.core.pricing import PRICES, PRICES_VERIFIED_AT, ModelPrice
 from yourebrand.core.reliability import InvalidUserInputError
 from yourebrand.core.storage import (
     InvalidVideoError,
@@ -57,6 +58,11 @@ STATIC_DIR = Path(__file__).parent / "static"
 
 class SessionRequest(BaseModel):
     client_id: str
+
+
+class PricingResponse(BaseModel):
+    verified_at: str
+    prices: dict[str, ModelPrice]
 
 
 class SessionResponse(BaseModel):
@@ -196,6 +202,11 @@ def create_app(graph=None, session_index: SessionIndex | None = None) -> FastAPI
     @app.get("/clients")
     def clients() -> list[str]:
         return list_client_ids()
+
+    @app.get("/pricing")
+    def pricing() -> PricingResponse:
+        """La tabla de precios de `core/pricing.py`: el Observatorio calcula el costo con esta."""
+        return PricingResponse(verified_at=PRICES_VERIFIED_AT, prices=PRICES)
 
     @app.post("/sessions")
     def create_session(request: SessionRequest) -> SessionResponse:
