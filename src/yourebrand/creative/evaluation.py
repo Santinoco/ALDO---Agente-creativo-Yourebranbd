@@ -87,6 +87,9 @@ class TurnExpectation(BaseModel):
     saved_count: int | None = None  # ideas que se guardaron en Notion durante el turno
     saved_titles: list[str] = Field(default_factory=list)  # títulos que tiene que haber en Notion después del turno
     pillars_from_brand: bool = False  # cada idea del turno responde a un pilar del brand.md del cliente
+    # Llamadas del agente al modelo en el turno (sin contar las de adentro de una tool).
+    # 0: el mensaje se respondió sin modelo, como una cortesía (ver creative/smalltalk.py).
+    model_calls: int | None = None
     ideas_must_not_contain: list[str] = Field(default_factory=list)  # sin distinguir mayúsculas
 
 
@@ -308,6 +311,10 @@ def check_turn(expect: TurnExpectation, outcome: TurnOutcome, *, store: MemoryId
         detail = "check_similarity no corrió" if flagged is None else f"marcó: {flagged}"
         checks.append(Check(label, flagged is expect.similarity_flagged, detail))
     reply = outcome.reply
+    if expect.model_calls is not None:
+        calls = sum(1 for step in outcome.trace if step.kind == "model")
+        checks.append(Check(f"llama al modelo {expect.model_calls} vez/veces", calls == expect.model_calls,
+                            f"llamó {calls} vez/veces"))
     for text in expect.reply_must_not_contain:
         checks.append(Check(f"la respuesta no contiene {text!r}", text not in reply))
     if expect.reply_min_chars is not None:

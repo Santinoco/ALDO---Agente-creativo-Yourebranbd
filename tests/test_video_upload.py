@@ -225,9 +225,9 @@ def test_the_same_video_is_not_added_twice(dirs, provider):
 def test_turn_without_videos_adds_no_note(dirs, provider):
     provider.turns = [text_turn("hola")]
 
-    run_turn(build_graph(ToolRegistry()), SESSION, "hola")
+    run_turn(build_graph(ToolRegistry()), SESSION, "una idea")
 
-    assert provider.calls[0]["messages"][-1].text == "hola"
+    assert provider.calls[0]["messages"][-1].text == "una idea"
 
 
 # --- API ---------------------------------------------------------------------

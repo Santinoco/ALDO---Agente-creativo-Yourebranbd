@@ -203,6 +203,12 @@ Es la iteración más pesada y la que más pesa en la nota: sin ella no hay dise
   - Por cada acción con aprobación se registran dos eventos. La decisión (aprobó, aprobó con cambios o rechazó) se registra antes de ejecutar; si no se puede registrar, la acción no corre (`audit_unavailable`). El resultado se registra con los ids de las páginas de Notion o del render, y si falla solo se avisa en el log.
   - No guarda contenido: solo ids y una huella de los datos aprobados, con los cambios de la persona. Una restricción de unicidad (turno, pedido, tipo) evita duplicados si el grafo repite un nodo. El campo `actor` queda vacío hasta que haya usuarios.
 
+Estado (6/12):
+- Docker: dos contenedores. `frontend` compila el Observatorio con Node y lo sirve con nginx, que además hace de proxy hacia la API (`/api/...` sin el prefijo, la misma regla que Vite en desarrollo). `backend` tiene Python, ffmpeg y faster-whisper, y no publica su puerto: solo nginx llega a él. Volúmenes para `storage/` y el caché de Whisper; `data/` se monta desde la carpeta del proyecto. Solo escucha en `127.0.0.1:8080`, porque la app no tiene login.
+- La pantalla vieja (`api/static/`) se borró: la pantalla es el Observatorio.
+- El build limpio encontró un error que en la máquina de desarrollo no aparecía: `vite.config.ts` usaba `process.cwd()` sin los tipos de Node.
+- Cortesías sin modelo: un mensaje que es solo un saludo, un agradecimiento o una despedida va al nodo `smalltalk` (regla en `creative/smalltalk.py`) y recibe una respuesta fija, sin tokens. Solo si el mensaje entero es la cortesía; "sí", "dale" y "ok" nunca se filtran, porque suelen responder una pregunta del agente. Tres casos nuevos en el set (`cortesia-*`), uno de ellos para verificar que un pedido con saludo no se filtra, y la expectativa `model_calls`.
+
 **No implementar todavía:**
 - Autenticación y permisos.
 - Despliegue en la nube.

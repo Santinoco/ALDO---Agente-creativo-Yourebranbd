@@ -12,7 +12,7 @@ export interface TraceEvent {
 
 export interface StepTrace {
   run_id: string;
-  kind: "model" | "tool" | "step_limit" | "approval";
+  kind: "model" | "tool" | "step_limit" | "approval" | "smalltalk";
   tools_requested: string[];
   tool_name: string | null;
   ok: boolean | null;

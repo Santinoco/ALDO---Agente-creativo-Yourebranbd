@@ -1,11 +1,16 @@
 """Grafo del Agente Creativo: el modelo decide en cada paso si usa tools o responde.
 
-Cuatro nodos propios, sin los prearmados de LangGraph:
+Cinco nodos propios, sin los prearmados de LangGraph:
 
-    START → call_model ─┬─ pidió tools y quedan pasos ──────────→ run_tools → call_model
-                        ├─ pidió una tool que requiere aprobación → await_approval → run_tools
-                        ├─ respondió solo texto ─────────────────→ END
-                        └─ pidió tools sin pasos ────────────────→ step_limit → END
+    START ─┬─ el mensaje es solo una cortesía ("hola", "gracias") ─→ smalltalk → END
+           └─ cualquier otro mensaje ─→ call_model ─┬─ pidió tools y quedan pasos ──────────→ run_tools → call_model
+                                                    ├─ pidió una tool que requiere aprobación → await_approval → run_tools
+                                                    ├─ respondió solo texto ─────────────────→ END
+                                                    └─ pidió tools sin pasos ────────────────→ step_limit → END
+
+`smalltalk` responde con un texto fijo y no llama al modelo: un saludo cuesta
+lo mismo que un pedido (prompt, tools e historial) y no necesita al modelo.
+La regla de qué es una cortesía está en `smalltalk.py`.
 
 Pedir aclaraciones no es un nodo: es el camino en el que el modelo responde con
 texto sin pedir ninguna tool.
@@ -56,6 +61,7 @@ from yourebrand.core.tools import (
 from yourebrand.core.trace import TraceEvent, collect, emit
 from yourebrand.creative.prompts import build_agent_system_prompt
 from yourebrand.creative.schemas import GeneratedIdea
+from yourebrand.creative.smalltalk import REPLIES as COURTESY_REPLIES, courtesy_kind
 from yourebrand.creative.tools import IDEAS_METADATA_KEY, RENDER_METADATA_KEY
 
 logger = logging.getLogger(__name__)
@@ -105,7 +111,7 @@ class StepTrace(BaseModel):
     """
 
     run_id: str
-    kind: Literal["model", "tool", "step_limit", "approval"]
+    kind: Literal["model", "tool", "step_limit", "approval", "smalltalk"]
     # Paso "model": qué tools pidió el modelo (vacío si respondió con texto).
     # Paso "approval": qué tools se sometieron a la decisión de la persona.
     tools_requested: list[str] = Field(default_factory=list)
@@ -497,6 +503,23 @@ def build_graph(
                                 tools_requested=[call.tool_name for call in pending])],
         }
 
+    def smalltalk(state: AgentState) -> dict[str, Any]:
+        kind = courtesy_kind(state["messages"][-1].text or "")
+        emit(logger, "smalltalk", run_id=state["run_id"], client_id=state["client_id"], kind=kind)
+        return {
+            "messages": [Message(role="model", text=COURTESY_REPLIES[kind])],
+            "trace": [StepTrace(run_id=state["run_id"], kind="smalltalk")],
+        }
+
+    def route_start(state: AgentState) -> Literal["smalltalk", "call_model"]:
+        # Solo el texto de la persona: un mensaje con un video adjunto trae la
+        # nota del adjunto, así que nunca es una cortesía y va al modelo.
+        if courtesy_kind(state["messages"][-1].text or "") is None:
+            return "call_model"
+        emit(logger, "route", run_id=state["run_id"], client_id=state["client_id"], to="smalltalk",
+             reason="cortesía: respuesta fija sin llamar al modelo", step=0, max_steps=max_steps)
+        return "smalltalk"
+
     def route_after_model(state: AgentState) -> Literal["run_tools", "await_approval", "step_limit", "__end__"]:
         last = state["messages"][-1]
         if not last.tool_calls:
@@ -516,7 +539,9 @@ def build_graph(
     builder.add_node("run_tools", run_tools)
     builder.add_node("await_approval", await_approval)
     builder.add_node("step_limit", step_limit)
-    builder.add_edge(START, "call_model")
+    builder.add_node("smalltalk", smalltalk)
+    builder.add_conditional_edges(START, route_start)
+    builder.add_edge("smalltalk", END)
     builder.add_conditional_edges("call_model", route_after_model)
     builder.add_edge("await_approval", "run_tools")
     builder.add_edge("run_tools", "call_model")

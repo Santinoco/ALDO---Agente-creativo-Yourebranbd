@@ -1,8 +1,9 @@
-"""API del Agente Creativo y la pantalla de demo.
+"""API del Agente Creativo.
 
 Solo transporte: traduce HTTP a llamadas a `creative/graph.py` y errores a
 códigos HTTP. La lógica vive en el agente, que se usa y se prueba sin levantar
-FastAPI.
+FastAPI. La pantalla es el Observatorio (`frontend/`), que llega a esta API por
+un proxy: Vite en desarrollo, nginx en Docker.
 
 Para levantarla:
     uvicorn yourebrand.api.app:app --reload
@@ -11,7 +12,6 @@ Para levantarla:
 import threading
 from collections.abc import Callable
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -52,9 +52,6 @@ from yourebrand.creative.schemas import GeneratedIdea
 from yourebrand.creative.sessions import SessionIndex
 from yourebrand.creative.tools import build_creative_registry
 from yourebrand.creative.video_render import RenderNotReadyError, RenderStatus, get_render, render_output
-
-STATIC_DIR = Path(__file__).parent / "static"
-
 
 class SessionRequest(BaseModel):
     client_id: str
@@ -194,10 +191,6 @@ def create_app(graph=None, session_index: SessionIndex | None = None) -> FastAPI
         return app.state.session_index.get(thread_id) or load_session(app.state.graph, thread_id)
 
     app.state.sessions = SessionStore(load)
-
-    @app.get("/", include_in_schema=False)
-    def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html")
 
     @app.get("/clients")
     def clients() -> list[str]:

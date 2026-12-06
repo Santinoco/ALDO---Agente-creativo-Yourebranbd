@@ -532,6 +532,64 @@
           }
         }
       ]
+    },
+    {
+      "id": "cortesia-saludo",
+      "criterion": "tools",
+      "client_id": "tambor",
+      "description": "Un saludo solo se responde con un texto fijo, sin llamar al modelo ni a tools.",
+      "turns": [
+        {
+          "message": "¡Hola! ¿Cómo estás?",
+          "expect": {
+            "model_calls": 0,
+            "must_not_call": [
+              "*"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cortesia-gracias-despues-de-ideas",
+      "criterion": "tools",
+      "client_id": "thomyytripodi",
+      "description": "Después de recibir ideas, un gracias no vuelve a llamar al modelo.",
+      "turns": [
+        {
+          "message": "Dame 2 ideas UGC para el feed.",
+          "expect": {
+            "must_call": [
+              "generate_ideas"
+            ]
+          }
+        },
+        {
+          "message": "Muchas gracias!",
+          "expect": {
+            "model_calls": 0,
+            "must_not_call": [
+              "*"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cortesia-saludo-con-pedido",
+      "criterion": "tools",
+      "client_id": "tambor",
+      "description": "Un pedido que empieza con un saludo no se filtra: va al modelo y genera las ideas.",
+      "turns": [
+        {
+          "message": "Hola, necesito 3 ideas UGC para el feed.",
+          "expect": {
+            "must_call": [
+              "generate_ideas"
+            ]
+          }
+        }
+      ]
     }
   ]
 }

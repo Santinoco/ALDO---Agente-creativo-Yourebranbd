@@ -469,7 +469,7 @@ def test_checkpoint_reads_state_types_without_unregistered_warnings(data_dir, pr
 
     with caplog.at_level("WARNING"):
         run_turn(graph, session, "una idea UGC")
-        run_turn(graph, session, "gracias")  # el segundo turno lee el checkpoint del primero
+        run_turn(graph, session, "otra más")  # el segundo turno lee el checkpoint del primero
 
     assert "unregistered type" not in caplog.text
 

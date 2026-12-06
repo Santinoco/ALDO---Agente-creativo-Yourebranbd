@@ -53,6 +53,14 @@ def test_any_tool_wildcard():
     assert failed(check_turn(expect, outcome(tools=["get_brand_info"]))) == ["no usa tools"]
 
 
+def test_model_calls_counts_only_the_agent_model_steps():
+    expect = TurnExpectation(model_calls=0)
+    courtesy = TurnOutcome(reply="¡Hola!", run_id="r", trace=[StepTrace(run_id="r", kind="smalltalk")], ideas=[])
+    answered = TurnOutcome(reply="¿UGC?", run_id="r", trace=[StepTrace(run_id="r", kind="model")], ideas=[])
+    assert failed(check_turn(expect, courtesy)) == []
+    assert failed(check_turn(expect, answered)) == ["llama al modelo 0 vez/veces"]
+
+
 @pytest.mark.parametrize(("flagged", "expected", "ok"), [(1, True, True), (0, True, False), (None, True, False),
                                                          (0, False, True), (2, False, False)])
 def test_similarity_flag(flagged, expected, ok):

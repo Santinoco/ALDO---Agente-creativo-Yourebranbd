@@ -1,0 +1,29 @@
+# La app entera: el backend (FastAPI) y el frontend (nginx con el Observatorio).
+# El navegador habla solo con nginx; el backend no se publica afuera.
+#   docker compose up --build    y abrir http://localhost:8080
+services:
+  backend:
+    build: .
+    env_file: .env
+    # Sin "ports": solo nginx llega al backend, por la red interna de Compose.
+    volumes:
+      # Clientes ficticios: editables sin volver a construir la imagen.
+      - ./data:/app/data
+      # Sesiones, auditoría y videos: sobreviven a borrar el contenedor.
+      - storage:/app/storage
+      # Modelo de Whisper: se descarga una vez, no en cada arranque.
+      - whisper-cache:/root/.cache/huggingface
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      # La única puerta. 127.0.0.1 = solo desde esta máquina: la app no tiene login.
+      - "127.0.0.1:8080:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  storage:
+  whisper-cache:

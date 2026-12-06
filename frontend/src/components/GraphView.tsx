@@ -43,10 +43,13 @@ const CORE: { id: GraphNodeId; label: string; sub: string; icon: string; x: numb
   { id: "run_tools", label: "run_tools", sub: "ejecuta tools", icon: "⚙", x: 420, y: 190, tone: "tool" },
   { id: "step_limit", label: "step_limit", sub: "tope de pasos", icon: "■", x: 400, y: 340, tone: "bad" },
   { id: "end", label: "END", sub: "respuesta final", icon: "●", x: 190, y: 360, tone: "neutral" },
+  { id: "smalltalk", label: "smalltalk", sub: "cortesía, sin modelo", icon: "☺", x: 0, y: 360, tone: "good" },
 ];
 
 const CORE_EDGES: [GraphNodeId, GraphNodeId][] = [
   ["start", "call_model"],
+  ["start", "smalltalk"],
+  ["smalltalk", "end"],
   ["call_model", "run_tools"],
   ["call_model", "await_approval"],
   ["call_model", "step_limit"],
@@ -234,9 +237,11 @@ function GraphInner({ path, cursor, live, extraTools }: Props) {
       if (target.startsWith("tool:") || target === "run_tools") return TONE_HEX.tool;
       if (target === "await_approval") return TONE_HEX.pause;
       if (target === "step_limit") return TONE_HEX.bad;
+      if (target === "smalltalk") return TONE_HEX.good;
       return TONE_HEX.model;
     };
     const handles: Record<string, { sourceHandle?: string; targetHandle?: string }> = {
+      "start->smalltalk": { sourceHandle: "bottom", targetHandle: "ttop" },
       "call_model->await_approval": { sourceHandle: "top" },
       "call_model->step_limit": { sourceHandle: "bottom" },
       "call_model->end": { sourceHandle: "bottom", targetHandle: "ttop" },

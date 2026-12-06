@@ -161,7 +161,7 @@ def test_after_a_rejection_the_session_accepts_messages_again(provider, registry
     run_turn(graph, SESSION, "publicalo")
     resume_turn(graph, SESSION, approved=False)
 
-    assert run_turn(graph, SESSION, "hola").reply == "Hola."
+    assert run_turn(graph, SESSION, "una idea").reply == "Hola."
 
 
 def test_an_approval_is_used_once(provider, registry, ran):
@@ -212,7 +212,7 @@ def test_invalid_arguments_do_not_pause(provider, registry, ran):
 def test_resume_without_a_pause_fails(provider, registry):
     provider.script = [text_turn("hola")]
     graph = build_graph(registry)
-    run_turn(graph, SESSION, "hola")
+    run_turn(graph, SESSION, "una idea")
     with pytest.raises(NoPendingApprovalError):
         resume_turn(graph, SESSION, approved=True)
 

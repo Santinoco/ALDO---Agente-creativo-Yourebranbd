@@ -120,8 +120,8 @@ La lógica de negocio no vive en `api/`: el agente tiene que poder usarse y prob
 Hecho:
 
 - `core/`: `config.py`, `tenancy.py`, `providers/` (contrato en `base.py`, un módulo por proveedor: Gemini y Anthropic), `llm.py` (`complete`, `complete_structured` y turnos con tools), `tools.py` (runtime de tools, con `requires_approval`), `trace.py`, `errors.py`, `reliability.py`, `storage.py`, `media.py`, `video_prep.py` y `transcription.py`, con tests.
-- `creative/`: grafo de LangGraph (`graph.py`) con pausa de aprobación genérica, tools `get_brand_info`, `get_previous_posts`, `generate_ideas`, `refine_idea`, `check_similarity` (`similarity.py`), `load_skill`, `plan_video_edit` y `render_video`, las skills `ugc-ideation`, `design-ideation` y `ugc-video-editing`, la sección de alcance en el prompt del agente y el script de evaluación (`evaluation.py`).
-- `api/`: FastAPI con clientes, sesiones, mensajes, subida de videos, aprobaciones y renders, y la pantalla de demo con la traza de cada turno.
+- `creative/`: grafo de LangGraph (`graph.py`) con pausa de aprobación genérica, nodo `smalltalk` que responde cortesías sin llamar al modelo (`smalltalk.py`), tools `get_brand_info`, `get_previous_posts`, `generate_ideas`, `refine_idea`, `check_similarity` (`similarity.py`), `load_skill`, `plan_video_edit` y `render_video`, las skills `ugc-ideation`, `design-ideation` y `ugc-video-editing`, la sección de alcance en el prompt del agente y el script de evaluación (`evaluation.py`).
+- `api/`: FastAPI con clientes, sesiones, mensajes, subida de videos, aprobaciones, renders y precios. La pantalla es el Observatorio (`frontend/`, React), que llega a la API por un proxy: Vite en desarrollo, nginx en Docker.
 - Clientes ficticios `data/tambor/` y `data/thomyytripodi/` (marca personal), cada uno con `brand.md` y `posts.md`.
 - `evals/cases.json`: 14 casos; última corrida 13/14 (`artifacts/evals_20261126_2050.json`). El detalle y la limitación conocida están en `docs/iteraciones.md`.
 
