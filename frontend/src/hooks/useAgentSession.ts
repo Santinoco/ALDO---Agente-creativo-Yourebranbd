@@ -3,9 +3,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../lib/api";
-import { uid } from "../lib/format";
+import { clientLabel, uid } from "../lib/format";
 import { loadTurns, rememberSession, rememberedSession, saveTurns } from "../lib/storage";
-import type { ChatItem, SessionSummary, TurnRecord, TurnResponse, VideoRef } from "../lib/types";
+import type { ChatItem, SessionListItem, TurnRecord, TurnResponse, VideoRef } from "../lib/types";
 
 export interface Upload {
   name: string;
@@ -16,7 +16,7 @@ export function useAgentSession() {
   const [clients, setClients] = useState<string[]>([]);
   const [clientId, setClientId] = useState<string>("");
   const [threadId, setThreadId] = useState<string | null>(null);
-  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [sessions, setSessions] = useState<SessionListItem[]>([]);
   const [items, setItems] = useState<ChatItem[]>([]);
   const [turns, setTurns] = useState<TurnRecord[]>([]);
   const [busySince, setBusySince] = useState<number | null>(null);
@@ -36,12 +36,19 @@ export function useAgentSession() {
   const push = (...newItems: ChatItem[]) => setItems((prev) => [...prev, ...newItems]);
   const notify = (kind: "notice" | "error", text: string) => push({ id: uid(), kind, text });
 
-  const refreshSessions = useCallback(async (client: string) => {
-    try {
-      setSessions(await api.listSessions(client));
-    } catch {
-      /* la lista es una ayuda: si falla, se sigue igual */
-    }
+  // Todas las conversaciones, de todos los clientes, para la barra lateral. La API
+  // las lista de a un cliente (el filtro vive en el backend) y acá se juntan.
+  const clientsRef = useRef<string[]>([]);
+  const refreshSessions = useCallback(async () => {
+    const perClient = await Promise.all(
+      clientsRef.current.map((client) =>
+        api.listSessions(client).then(
+          (list) => list.map((x) => ({ ...x, client_id: client })),
+          () => [] as SessionListItem[], // la lista es una ayuda: si falla un cliente, se sigue igual
+        ),
+      ),
+    );
+    setSessions(perClient.flat().sort((a, b) => b.updated_at.localeCompare(a.updated_at)));
   }, []);
 
   const adopt = (thread: string, client: string, restoredTurns: TurnRecord[]) => {
@@ -61,7 +68,7 @@ export function useAgentSession() {
       const session = await api.createSession(client);
       adopt(session.thread_id, session.client_id, []);
       setItems([]);
-      refreshSessions(client);
+      refreshSessions();
     } catch (e) {
       notify("error", (e as Error).message);
     } finally {
@@ -80,8 +87,8 @@ export function useAgentSession() {
           id: uid(),
           kind: "notice",
           text: restored.length
-            ? `Retomaste una conversación con ${data.client_id}. Las métricas de ${restored.length} turno(s) vienen de este navegador.`
-            : `Retomaste una conversación con ${data.client_id}. La API no guarda la traza de los turnos anteriores.`,
+            ? `Retomaste una conversación con ${clientLabel(data.client_id)}. Las métricas de ${restored.length} turno(s) vienen de este navegador.`
+            : `Retomaste una conversación con ${clientLabel(data.client_id)}. La API no guarda la traza de los turnos anteriores.`,
         },
       ];
       for (const entry of data.entries) {
@@ -94,7 +101,7 @@ export function useAgentSession() {
         setPaused(true);
       }
       setItems(restoredItems);
-      refreshSessions(data.client_id);
+      refreshSessions();
       return true;
     } catch (e) {
       notify("error", (e as Error).message);
@@ -124,6 +131,7 @@ export function useAgentSession() {
       try {
         const list = await api.clients();
         setClients(list);
+        clientsRef.current = list;
         if (list.length) await openClient(list[0]);
         else notify("error", "No hay clientes cargados en data/.");
       } catch (e) {
@@ -154,7 +162,7 @@ export function useAgentSession() {
       if (response.pending_approval) newItems.push({ id: uid(), kind: "approval", requests: response.pending_approval });
       push(...newItems);
       setPaused(Boolean(response.pending_approval));
-      refreshSessions(clientId);
+      refreshSessions();
       return true;
     } catch (e) {
       if (thread === threadRef.current) {

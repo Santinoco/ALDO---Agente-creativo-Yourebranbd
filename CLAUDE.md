@@ -78,6 +78,7 @@ Aprobó el alcance: un único agente (el Creativo), el Supervisor para después 
 - **Persistencia en SQLite** para el TFI: sin servicios que levantar, así otra persona puede reproducir el proyecto. Supabase queda para después.
 - **Stack**: Python 3.12, FastAPI, LangGraph con checkpointer SQLite, Notion API y, como modelos, la API de Gemini para la conversación y las ideas (un Flash para generación y un Flash-Lite para tareas de volumen) y la API de Claude para la edición de video. Los nombres de modelo van en `.env`.
 - **Gemini como proveedor por costos** (octubre 2026). Claude queda implementado detrás del mismo contrato y se puede volver a usar cambiando `LLM_PROVIDER`; solo se exige la clave del proveedor elegido. El plan gratuito de Gemini usa el contenido para mejorar los productos de Google: sirve con los clientes ficticios de `data/`, nunca con datos reales.
+- **Claude Haiku 5.5 para la conversación** (diciembre 2026): `LLM_PROVIDER=anthropic` con `MODEL_GENERATION` y `MODEL_FAST` en `claude-haiku-5-5`, para correr el set de evaluación y la demo. Es un cambio de `.env`, no de código: Gemini sigue disponible.
 - **Claude Opus 5.5 para la edición de video** (noviembre 2026), sin importar `LLM_PROVIDER`: la tarea de edición siempre usa el proveedor de Claude, con el modelo en `MODEL_VIDEO_EDIT` (`claude-opus-5-5`). La clave de Claude se exige solo si la edición de video está habilitada.
 - **Nada se escribe en un sistema externo sin aprobación humana.**
 - **Un solo paquete, un solo venv, un solo `pyproject.toml`.**
@@ -147,6 +148,7 @@ No construir nada de esto antes del 9 de diciembre. Se retoma después de la ent
 - **Extractor de tareas**: detecta el cliente de una reunión de Fathom, la destila con un modelo, extrae tareas y las crea como borrador en Notion. Las reuniones no se indexan crudas y las tareas quedan como "sugeridas" hasta aprobación humana.
 - **Qdrant y retrieval**: solo cuando el material de un cliente no entre en el contexto. Toda búsqueda deberá filtrar por `client_id` desde `core/`.
 - **Supabase y datos reales de clientes**: datos relacionales y permisos por empleado.
+- **Usuarios, vista de empleado y vista de admin**: login con Google (Supabase Auth), historial de sesiones por persona, consumo por usuario y reorganización de `core/`. Plan completo en `docs/plan-post-tfi.md`.
 - **Evaluación automática con un modelo como juez**, salvo que sobre tiempo en la iteración 5.
 
 `core/db.py` existe vacío para estos componentes; no se toca durante el TFI.

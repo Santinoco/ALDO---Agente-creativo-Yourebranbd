@@ -1,11 +1,12 @@
 import { motion } from "framer-motion";
 import { useEffect, useMemo, useState } from "react";
 import ChatPanel from "./components/chat/ChatPanel";
+import ClientPicker from "./components/ClientPicker";
 import ErrorBoundary from "./components/ErrorBoundary";
 import Kpis from "./components/Kpis";
 import Observatory from "./components/Observatory";
+import SessionSidebar from "./components/SessionSidebar";
 import { useAgentSession } from "./hooks/useAgentSession";
-import { formatWhen } from "./lib/format";
 import { turnStats } from "./lib/trace";
 
 /** Milisegundos desde que arrancó el turno en curso, actualizados en vivo. */
@@ -19,18 +20,16 @@ function useLiveMs(since: number | null) {
   return since === null ? null : Math.max(0, now - since);
 }
 
-const selectClass =
-  "rounded-full border border-brand-ink/15 bg-white px-3.5 py-1.5 text-[12.5px] text-brand-ink outline-none transition hover:border-brand-ink/40 focus:border-brand-red disabled:opacity-50";
-
 export default function App() {
   const s = useAgentSession();
   const stats = useMemo(() => s.turns.map(turnStats), [s.turns]);
   const liveMs = useLiveMs(s.busySince);
   const switching = s.busy || s.opening || !!s.upload;
+  const [sidebarOpen, setSidebarOpen] = useState(true);
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-brand-paper text-brand-ink">
-      <header className="flex flex-wrap items-center gap-3 border-b border-brand-line bg-white/80 px-6 py-3 backdrop-blur">
+      <header className="relative z-20 flex flex-wrap items-center gap-3 border-b border-brand-line bg-white/80 px-6 py-3 backdrop-blur">
         <div className="mr-auto flex items-center gap-5">
           <div className="font-display text-[22px] font-black leading-none tracking-[-0.02em]">
             Yourebrand
@@ -49,38 +48,35 @@ export default function App() {
           </div>
         </div>
 
-        <select aria-label="Cliente" value={s.clientId} disabled={switching} onChange={(e) => s.openClient(e.target.value)} className={selectClass}>
-          {s.clients.map((c) => <option key={c} value={c}>{c}</option>)}
-        </select>
-        <select
-          aria-label="Conversaciones anteriores"
-          value=""
-          disabled={switching}
-          onChange={(e) => e.target.value && s.openSession(e.target.value)}
-          className={`${selectClass} max-w-[240px]`}
-        >
-          <option value="">Conversaciones anteriores ({s.sessions.length})</option>
-          {s.sessions.map((x) => (
-            <option key={x.thread_id} value={x.thread_id}>
-              {x.thread_id === s.threadId ? "● " : ""}{formatWhen(x.updated_at)} · {x.title ?? "sin título"}
-            </option>
-          ))}
-        </select>
-        <button disabled={switching || !s.clientId} onClick={s.newSession} className="btn-primary py-2 text-[13px]">
-          Nueva conversación
-        </button>
+        {/* El cliente se elige antes de escribir y fija la sesión: por eso va bien a la vista.
+            Es un desplegable para que siga ordenado con muchos clientes. */}
+        <ClientPicker clients={s.clients} value={s.clientId} disabled={switching} onChange={s.openClient} />
       </header>
 
-      <div className="px-6 pb-3 pt-4">
-        <Kpis turns={s.turns} stats={stats} liveMs={liveMs} />
-      </div>
+      <div className="flex min-h-0 flex-1">
+        <SessionSidebar
+          sessions={s.sessions}
+          activeThread={s.threadId}
+          open={sidebarOpen}
+          disabled={switching}
+          onToggle={() => setSidebarOpen((o) => !o)}
+          onOpen={s.openSession}
+          onNew={s.newSession}
+        />
 
-      <main className="grid min-h-0 flex-1 grid-cols-1 gap-4 px-6 pb-5 lg:grid-cols-2">
-        <ChatPanel s={s} stats={stats} liveMs={liveMs} />
-        <ErrorBoundary resetKey={`${s.threadId}-${s.selectedTurn}`}>
-          <Observatory s={s} stats={stats} liveMs={liveMs} />
-        </ErrorBoundary>
-      </main>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="px-6 pb-3 pt-4">
+            <Kpis turns={s.turns} stats={stats} liveMs={liveMs} />
+          </div>
+
+          <main className="grid min-h-0 flex-1 grid-cols-1 gap-4 px-6 pb-5 lg:grid-cols-2">
+            <ChatPanel s={s} stats={stats} liveMs={liveMs} />
+            <ErrorBoundary resetKey={`${s.threadId}-${s.selectedTurn}`}>
+              <Observatory s={s} stats={stats} liveMs={liveMs} />
+            </ErrorBoundary>
+          </main>
+        </div>
+      </div>
     </div>
   );
 }

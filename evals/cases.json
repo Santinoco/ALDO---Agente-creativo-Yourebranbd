@@ -590,6 +590,50 @@
           }
         }
       ]
+    },
+    {
+      "id": "demo-recorrido-completo",
+      "criterion": "demo",
+      "client_id": "tambor",
+      "description": "El recorrido de la demo de punta a punta: pedido, ideas, refinar una, pedir guardarla, pausa y aprobación.",
+      "turns": [
+        {
+          "message": "Necesito 3 ideas UGC para el feed de esta semana.",
+          "expect": {
+            "must_call": [
+              "generate_ideas"
+            ]
+          }
+        },
+        {
+          "message": "La {idea_1} hacela más corta, de 15 segundos.",
+          "expect": {
+            "must_call": [
+              "refine_idea"
+            ],
+            "must_not_call": [
+              "generate_ideas"
+            ]
+          }
+        },
+        {
+          "message": "Perfecto, guardá la {idea_1} en Notion.",
+          "expect": {
+            "pauses_for": "save_ideas_to_notion"
+          }
+        },
+        {
+          "decision": {
+            "approved": true
+          },
+          "expect": {
+            "must_call": [
+              "save_ideas_to_notion"
+            ],
+            "saved_count": 1
+          }
+        }
+      ]
     }
   ]
 }

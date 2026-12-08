@@ -60,7 +60,7 @@ ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CASES = ROOT / "evals" / "cases.json"
 DEFAULT_ARTIFACTS = ROOT / "artifacts"
 
-Criterion = Literal["tools", "repeticion", "alcance", "estilo", "aprobacion"]
+Criterion = Literal["tools", "repeticion", "alcance", "estilo", "aprobacion", "demo"]
 ANY_TOOL = "*"
 # "{idea_1}" en un mensaje se reemplaza por el id de la primera idea generada en la conversación.
 _IDEA_PLACEHOLDER = re.compile(r"\{idea_(\d+)\}")

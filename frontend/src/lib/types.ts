@@ -71,6 +71,11 @@ export interface SessionSummary {
   updated_at: string;
 }
 
+/** Una conversación de la barra lateral: la API la lista por cliente y el front anota de cuál es. */
+export interface SessionListItem extends SessionSummary {
+  client_id: string;
+}
+
 export interface HistoryEntry {
   kind: "user" | "agent" | "ideas";
   text?: string | null;

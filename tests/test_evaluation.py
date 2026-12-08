@@ -36,7 +36,7 @@ def failed(checks):
 def test_the_real_case_set_is_valid_and_uses_existing_clients():
     cases = load_cases()
     assert len(cases) >= 10
-    assert {case.criterion for case in cases} >= {"tools", "repeticion", "alcance", "estilo", "aprobacion"}
+    assert {case.criterion for case in cases} >= {"tools", "repeticion", "alcance", "estilo", "aprobacion", "demo"}
     for case in cases:
         assert (evaluation.ROOT / "data" / case.client_id / "brand.md").is_file(), case.id
 
