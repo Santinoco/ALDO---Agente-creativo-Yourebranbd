@@ -4,7 +4,7 @@ Sistema de agentes de IA para Yourebrand, agencia de marketing digital que gesti
 
 El proyecto es a la vez una herramienta real para Yourebrand y el Trabajo Final Integrador (TFI) de la certificación AI Agent Developer del ITBA. El autor quiere aprender a diseñar sistemas de IA de punta a punta.
 
-**Prioridad actual: entregar el TFI el miércoles 9 de diciembre de 2026.** La fecha original era el 8 de noviembre; se corrió porque se atrasó el curso. Hasta la entrega, todo lo que no sume a ella queda fuera de alcance (ver "Fuera del TFI").
+**Prioridad actual: entregar el TFI el lunes 14 de diciembre de 2026.** La fecha original era el 8 de noviembre; se corrió al 9 de diciembre porque se atrasó el curso, y después al 14. El material (repositorio, README, video) se carga el viernes 11 de diciembre. Hasta la entrega, todo lo que no sume a ella queda fuera de alcance (ver "Fuera del TFI").
 
 ## Cómo trabajar conmigo
 
@@ -134,7 +134,7 @@ Plan hasta la entrega, en orden. El detalle de cada iteración (qué implementar
 - **Iteración 2b: edición de video de punta a punta (cerrada el 25/11).** La pausa de aprobación genérica que armó es la que usa después `save_ideas_to_notion`.
 - **Iteración 3, SIGUIENTE: estado, HITL y Notion (hasta el 2/12).** Checkpointer SQLite, `save_ideas_to_notion` sobre la pausa ya hecha, aprobar, modificar o rechazar en la pausa, `check_similarity` también contra las ideas guardadas en Notion, test de aislamiento, casos nuevos en el set de evaluación.
 - **Iteración 4: interfaz y reproducibilidad (hasta el 5/12).** Lo que falte de la pantalla, Docker Compose, casos del recorrido de la demo en el set de evaluación.
-- **Iteración 5: evaluación y entrega (hasta el 9/12).** Correr el set completo, resultados y métricas en `artifacts/`, `README.md` con las 13 secciones y el diagrama, video de respaldo, tag `v1.0-tfi`.
+- **Iteración 5: evaluación y entrega (hasta el 14/12).** Correr el set completo, resultados y métricas en `artifacts/`, `README.md` con las 13 secciones y el diagrama, video de respaldo, tag `v1.0-tfi`.
 
 El set de evaluación crece en cada iteración, no se arma al final. Mide los cuatro criterios que pidió el profesor: respeta el estilo de cada marca, evita repetir ideas, usa bien las tools (incluido preguntar cuando el pedido no está claro) y pide aprobación antes de guardar.
 
@@ -142,7 +142,7 @@ Los posts anteriores entran como texto (copy y descripción breve de la pieza), 
 
 ## Fuera del TFI
 
-No construir nada de esto antes del 9 de diciembre. Se retoma después de la entrega.
+No construir nada de esto antes del 14 de diciembre. Se retoma después de la entrega.
 
 - **Agente Supervisor**: revisión automática una vez por semana, por cliente, para el área de supervisión. Verifica que lo publicado en las redes del cliente use el material disponible en Google Drive (las grabaciones, si las hay), que se suba en tiempo y forma, y que cumpla lo pactado, que está en Notion junto con la información de la marca. Entrega un informe semanal con alertas; la persona decide qué hacer con cada una. Se conecta a Google Drive, a las redes del cliente y a Notion.
 - **Extractor de tareas**: detecta el cliente de una reunión de Fathom, la destila con un modelo, extrae tareas y las crea como borrador en Notion. Las reuniones no se indexan crudas y las tareas quedan como "sugeridas" hasta aprobación humana.

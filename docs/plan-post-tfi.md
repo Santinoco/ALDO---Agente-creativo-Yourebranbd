@@ -1,6 +1,6 @@
 # Plan después del TFI: usuarios, vista de empleado y vista de admin
 
-Planificado el 7/12/2026. **No se construye nada de esto antes de la entrega del 9/12**: la rúbrica no lo evalúa y tocar el backend a días de entregar pone en riesgo el funcionamiento de punta a punta. En el README del TFI va como limitación y trabajo futuro.
+Planificado el 7/12/2026. **No se construye nada de esto antes de la entrega del 14/12**: la rúbrica no lo evalúa y tocar el backend a días de entregar pone en riesgo el funcionamiento de punta a punta. En el README del TFI va como limitación y trabajo futuro.
 
 ## Objetivo
 

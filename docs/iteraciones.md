@@ -1,6 +1,6 @@
 # Plan de desarrollo por iteraciones
 
-Plan hasta la entrega del Trabajo Final Integrador (TFI): **miércoles 9 de diciembre de 2026** (la fecha original era el 8 de noviembre; se corrió porque se atrasó el curso). El alcance y las decisiones de arquitectura están en `CLAUDE.md`; este archivo detalla qué se construye en cada iteración.
+Plan hasta la entrega del Trabajo Final Integrador (TFI): **lunes 14 de diciembre de 2026** (la fecha original era el 8 de noviembre; se corrió al 9 de diciembre porque se atrasó el curso, y después al 14). El alcance y las decisiones de arquitectura están en `CLAUDE.md`; este archivo detalla qué se construye en cada iteración.
 
 Cada iteración termina con algo que funciona y se puede mostrar. No se empieza una iteración hasta cumplir el "Listo cuando" de la anterior.
 
@@ -16,7 +16,7 @@ El set de evaluación (`evals/`) se crea en la iteración 2 y crece en cada iter
 | 2b | Edición de video de punta a punta | 25/11 | Human-in-the-loop (la pausa genérica), funcionamiento end-to-end | Hecha (25/11) |
 | 3 | Estado, HITL y Notion | 2/12 | Estado y memoria, human-in-the-loop, integración externa | **Siguiente** |
 | 4 | Interfaz y reproducibilidad | 5/12 | Interfaz accesible, ejecución reproducible | Pendiente |
-| 5 | Evaluación y entrega | 9/12 | Evidencia de calidad, README, demo | Pendiente |
+| 5 | Evaluación y entrega | 14/12 | Evidencia de calidad, README, demo | Pendiente |
 
 La 2b se hizo antes de cerrar la 2, como excepción a la regla de arriba: era el avance que se mostraba al profesor y al cliente. Las dos quedaron cerradas antes de empezar la 3.
 
@@ -261,7 +261,7 @@ A partir de acá no se agregan funciones: solo se corrige lo que la evaluación 
 
 ## Después del TFI
 
-Nada de esto se construye antes del 9 de diciembre. El detalle de cada punto está en `CLAUDE.md`, secciones "Fuera del TFI" y "Postergado: generación de imágenes".
+Nada de esto se construye antes del 14 de diciembre. El detalle de cada punto está en `CLAUDE.md`, secciones "Fuera del TFI" y "Postergado: generación de imágenes".
 
 - Datos reales de clientes en Supabase, con permisos por empleado.
 - Retrieval con Qdrant, solo si el material de un cliente deja de entrar en el contexto.
