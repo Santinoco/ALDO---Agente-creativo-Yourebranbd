@@ -17,8 +17,6 @@ dependencies = [
     # FastAPI la necesita para recibir archivos (la subida de videos).
     "python-multipart>=0.0.20",
     "uvicorn",
-    "qdrant-client",
-    "supabase",
 ]
 
 [project.optional-dependencies]
@@ -33,10 +31,10 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 where = ["src"]
 
-# La pantalla de demo no es código Python: sin esto, una instalación que no sea
-# editable (por ejemplo en Docker) no la incluiría.
+# Las skills no son código Python: sin esto, una instalación que no sea
+# editable no las incluiría.
 [tool.setuptools.package-data]
-yourebrand = ["api/static/*", "creative/skills/*/SKILL.md"]
+yourebrand = ["creative/skills/*/SKILL.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

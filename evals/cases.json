@@ -532,6 +532,108 @@
           }
         }
       ]
+    },
+    {
+      "id": "cortesia-saludo",
+      "criterion": "tools",
+      "client_id": "tambor",
+      "description": "Un saludo solo se responde con un texto fijo, sin llamar al modelo ni a tools.",
+      "turns": [
+        {
+          "message": "¡Hola! ¿Cómo estás?",
+          "expect": {
+            "model_calls": 0,
+            "must_not_call": [
+              "*"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cortesia-gracias-despues-de-ideas",
+      "criterion": "tools",
+      "client_id": "thomyytripodi",
+      "description": "Después de recibir ideas, un gracias no vuelve a llamar al modelo.",
+      "turns": [
+        {
+          "message": "Dame 2 ideas UGC para el feed.",
+          "expect": {
+            "must_call": [
+              "generate_ideas"
+            ]
+          }
+        },
+        {
+          "message": "Muchas gracias!",
+          "expect": {
+            "model_calls": 0,
+            "must_not_call": [
+              "*"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cortesia-saludo-con-pedido",
+      "criterion": "tools",
+      "client_id": "tambor",
+      "description": "Un pedido que empieza con un saludo no se filtra: va al modelo y genera las ideas.",
+      "turns": [
+        {
+          "message": "Hola, necesito 3 ideas UGC para el feed.",
+          "expect": {
+            "must_call": [
+              "generate_ideas"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "demo-recorrido-completo",
+      "criterion": "demo",
+      "client_id": "tambor",
+      "description": "El recorrido de la demo de punta a punta: pedido, ideas, refinar una, pedir guardarla, pausa y aprobación.",
+      "turns": [
+        {
+          "message": "Necesito 3 ideas UGC para el feed de esta semana.",
+          "expect": {
+            "must_call": [
+              "generate_ideas"
+            ]
+          }
+        },
+        {
+          "message": "La {idea_1} hacela más corta, de 15 segundos.",
+          "expect": {
+            "must_call": [
+              "refine_idea"
+            ],
+            "must_not_call": [
+              "generate_ideas"
+            ]
+          }
+        },
+        {
+          "message": "Perfecto, guardá la {idea_1} en Notion.",
+          "expect": {
+            "pauses_for": "save_ideas_to_notion"
+          }
+        },
+        {
+          "decision": {
+            "approved": true
+          },
+          "expect": {
+            "must_call": [
+              "save_ideas_to_notion"
+            ],
+            "saved_count": 1
+          }
+        }
+      ]
     }
   ]
 }

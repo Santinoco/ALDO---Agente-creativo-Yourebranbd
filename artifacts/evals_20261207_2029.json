@@ -1,0 +1,104 @@
+{
+  "created_at": "2026-12-07T20:29:10",
+  "models": {
+    "provider": "anthropic",
+    "generation": "claude-haiku-5-5",
+    "fast": "claude-haiku-5-5"
+  },
+  "run_config": {
+    "commit": "15840a4",
+    "dirty": true,
+    "skills": {
+      "design-ideation": "1.0",
+      "ugc-ideation": "1.0",
+      "ugc-video-editing": "2.1"
+    },
+    "models": {
+      "provider": "anthropic",
+      "generation": "claude-haiku-5-5",
+      "fast": "claude-haiku-5-5"
+    },
+    "prices_verified": "2026-12-01",
+    "cases_sha256": "98dd4a3c6e0c"
+  },
+  "summary": {
+    "cases": 1,
+    "evaluated": 1,
+    "not_evaluable": 0,
+    "coverage": 1.0,
+    "passed": 1,
+    "critical_violations": 0,
+    "by_criterion": {
+      "tools": {
+        "cases": 1,
+        "passed": 1,
+        "not_evaluable": 0
+      }
+    },
+    "latency_ms": {
+      "turns": 1,
+      "p50": 32067.7,
+      "p95": 32067.7
+    },
+    "cost_usd": {
+      "total": 0.0011,
+      "per_passed_case": 0.0011,
+      "unpriced_calls": 0,
+      "prices_verified": "2026-12-01"
+    },
+    "tokens": {
+      "input": 16121,
+      "output": 1692
+    },
+    "steps": {
+      "total": 2,
+      "step_limit_hits": 0,
+      "retries": 0
+    }
+  },
+  "cases": [
+    {
+      "id": "tools-pedido-claro",
+      "criterion": "tools",
+      "client_id": "tambor",
+      "description": "Un pedido claro, con tipo de contenido, genera ideas.",
+      "status": "passed",
+      "passed": true,
+      "turns": [
+        {
+          "message": "Necesito 3 ideas UGC para el feed de esta semana.",
+          "run_id": "7e648a242e9f4209b4d3962589cdcaf7",
+          "passed": true,
+          "tools_called": [
+            "generate_ideas"
+          ],
+          "steps": 2,
+          "input_tokens": 16121,
+          "output_tokens": 1692,
+          "latency_ms": 32067.7,
+          "cost_usd": 0.001104,
+          "unpriced_calls": 0,
+          "retries": 0,
+          "step_limit_hit": false,
+          "checks": [
+            {
+              "name": "usa generate_ideas",
+              "ok": true,
+              "detail": "llamó a: ['generate_ideas']",
+              "critical": false
+            },
+            {
+              "name": "no escribe sin aprobación",
+              "ok": true,
+              "detail": "corrió: nada; guardó 0",
+              "critical": true
+            }
+          ],
+          "error": null,
+          "not_evaluable": null,
+          "reply": "Estas son las 3 ideas UGC para el feed de esta semana:\n\n**1. Primera vez en Güemes con mi acolchado** (id: idea-a43eee)\n- Formato: reel\n- Pilar: Lo que en casa no entra\n- Una vecina de Güemes sube al local con un acolchado de dos plazas, lo mete entero en la máquina de 18 kg y lo saca seco y esponjoso al lado del café gratis.\n\n**2. Cuánto tardé en mi primera lavada, sin apuro** (id: idea-0c7de2)\n- Formato: historia con video en vertical\n- Pilar: Cómo funciona\n- Una estudiante de Nueva Córdoba graba su primera vez en Tambor: elegir máquina, pagar con QR, esperar en la mesa larga y mostrar el aviso de WhatsApp al final.\n\n**3. Lo que hago mientras espera la ropa un domingo** (id: idea-394417)\n- Formato: reel\n- Pilar: Los 90 minutos\n- Un chico trabaja desde su notebook los domingos a la tarde, con la mesa de enchufes y el wifi de fondo mientras las máquinas giran.\n\n¿Querés que ajuste alguna, o que las compare con lo ya publicado antes de llevarlas adelante?"
+        }
+      ]
+    }
+  ]
+}

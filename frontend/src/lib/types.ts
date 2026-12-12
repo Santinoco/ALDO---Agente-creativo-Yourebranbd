@@ -12,7 +12,7 @@ export interface TraceEvent {
 
 export interface StepTrace {
   run_id: string;
-  kind: "model" | "tool" | "step_limit" | "approval";
+  kind: "model" | "tool" | "step_limit" | "approval" | "smalltalk";
   tools_requested: string[];
   tool_name: string | null;
   ok: boolean | null;
@@ -69,6 +69,11 @@ export interface SessionSummary {
   title: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** Una conversación de la barra lateral: la API la lista por cliente y el front anota de cuál es. */
+export interface SessionListItem extends SessionSummary {
+  client_id: string;
 }
 
 export interface HistoryEntry {

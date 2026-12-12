@@ -4,7 +4,7 @@ Sistema de agentes de IA para Yourebrand, agencia de marketing digital que gesti
 
 El proyecto es a la vez una herramienta real para Yourebrand y el Trabajo Final Integrador (TFI) de la certificación AI Agent Developer del ITBA. El autor quiere aprender a diseñar sistemas de IA de punta a punta.
 
-**Prioridad actual: entregar el TFI el miércoles 9 de diciembre de 2026.** La fecha original era el 8 de noviembre; se corrió porque se atrasó el curso. Hasta la entrega, todo lo que no sume a ella queda fuera de alcance (ver "Fuera del TFI").
+**Prioridad actual: entregar el TFI el lunes 14 de diciembre de 2026.** La fecha original era el 8 de noviembre; se corrió al 9 de diciembre porque se atrasó el curso, y después al 14. El material (repositorio, README, video) se carga el viernes 11 de diciembre. Hasta la entrega, todo lo que no sume a ella queda fuera de alcance (ver "Fuera del TFI").
 
 ## Cómo trabajar conmigo
 
@@ -78,6 +78,7 @@ Aprobó el alcance: un único agente (el Creativo), el Supervisor para después 
 - **Persistencia en SQLite** para el TFI: sin servicios que levantar, así otra persona puede reproducir el proyecto. Supabase queda para después.
 - **Stack**: Python 3.12, FastAPI, LangGraph con checkpointer SQLite, Notion API y, como modelos, la API de Gemini para la conversación y las ideas (un Flash para generación y un Flash-Lite para tareas de volumen) y la API de Claude para la edición de video. Los nombres de modelo van en `.env`.
 - **Gemini como proveedor por costos** (octubre 2026). Claude queda implementado detrás del mismo contrato y se puede volver a usar cambiando `LLM_PROVIDER`; solo se exige la clave del proveedor elegido. El plan gratuito de Gemini usa el contenido para mejorar los productos de Google: sirve con los clientes ficticios de `data/`, nunca con datos reales.
+- **Claude Haiku 5.5 para la conversación** (diciembre 2026): `LLM_PROVIDER=anthropic` con `MODEL_GENERATION` y `MODEL_FAST` en `claude-haiku-5-5`, para correr el set de evaluación y la demo. Es un cambio de `.env`, no de código: Gemini sigue disponible.
 - **Claude Opus 5.5 para la edición de video** (noviembre 2026), sin importar `LLM_PROVIDER`: la tarea de edición siempre usa el proveedor de Claude, con el modelo en `MODEL_VIDEO_EDIT` (`claude-opus-5-5`). La clave de Claude se exige solo si la edición de video está habilitada.
 - **Nada se escribe en un sistema externo sin aprobación humana.**
 - **Un solo paquete, un solo venv, un solo `pyproject.toml`.**
@@ -120,8 +121,8 @@ La lógica de negocio no vive en `api/`: el agente tiene que poder usarse y prob
 Hecho:
 
 - `core/`: `config.py`, `tenancy.py`, `providers/` (contrato en `base.py`, un módulo por proveedor: Gemini y Anthropic), `llm.py` (`complete`, `complete_structured` y turnos con tools), `tools.py` (runtime de tools, con `requires_approval`), `trace.py`, `errors.py`, `reliability.py`, `storage.py`, `media.py`, `video_prep.py` y `transcription.py`, con tests.
-- `creative/`: grafo de LangGraph (`graph.py`) con pausa de aprobación genérica, tools `get_brand_info`, `get_previous_posts`, `generate_ideas`, `refine_idea`, `check_similarity` (`similarity.py`), `load_skill`, `plan_video_edit` y `render_video`, las skills `ugc-ideation`, `design-ideation` y `ugc-video-editing`, la sección de alcance en el prompt del agente y el script de evaluación (`evaluation.py`).
-- `api/`: FastAPI con clientes, sesiones, mensajes, subida de videos, aprobaciones y renders, y la pantalla de demo con la traza de cada turno.
+- `creative/`: grafo de LangGraph (`graph.py`) con pausa de aprobación genérica, nodo `smalltalk` que responde cortesías sin llamar al modelo (`smalltalk.py`), tools `get_brand_info`, `get_previous_posts`, `generate_ideas`, `refine_idea`, `check_similarity` (`similarity.py`), `load_skill`, `plan_video_edit` y `render_video`, las skills `ugc-ideation`, `design-ideation` y `ugc-video-editing`, la sección de alcance en el prompt del agente y el script de evaluación (`evaluation.py`).
+- `api/`: FastAPI con clientes, sesiones, mensajes, subida de videos, aprobaciones, renders y precios. La pantalla es el Observatorio (`frontend/`, React), que llega a la API por un proxy: Vite en desarrollo, nginx en Docker.
 - Clientes ficticios `data/tambor/` y `data/thomyytripodi/` (marca personal), cada uno con `brand.md` y `posts.md`.
 - `evals/cases.json`: 14 casos; última corrida 13/14 (`artifacts/evals_20261126_2050.json`). El detalle y la limitación conocida están en `docs/iteraciones.md`.
 
@@ -133,7 +134,7 @@ Plan hasta la entrega, en orden. El detalle de cada iteración (qué implementar
 - **Iteración 2b: edición de video de punta a punta (cerrada el 25/11).** La pausa de aprobación genérica que armó es la que usa después `save_ideas_to_notion`.
 - **Iteración 3, SIGUIENTE: estado, HITL y Notion (hasta el 2/12).** Checkpointer SQLite, `save_ideas_to_notion` sobre la pausa ya hecha, aprobar, modificar o rechazar en la pausa, `check_similarity` también contra las ideas guardadas en Notion, test de aislamiento, casos nuevos en el set de evaluación.
 - **Iteración 4: interfaz y reproducibilidad (hasta el 5/12).** Lo que falte de la pantalla, Docker Compose, casos del recorrido de la demo en el set de evaluación.
-- **Iteración 5: evaluación y entrega (hasta el 9/12).** Correr el set completo, resultados y métricas en `artifacts/`, `README.md` con las 13 secciones y el diagrama, video de respaldo, tag `v1.0-tfi`.
+- **Iteración 5: evaluación y entrega (hasta el 14/12).** Correr el set completo, resultados y métricas en `artifacts/`, `README.md` con las 13 secciones y el diagrama, video de respaldo, tag `v1.0-tfi`.
 
 El set de evaluación crece en cada iteración, no se arma al final. Mide los cuatro criterios que pidió el profesor: respeta el estilo de cada marca, evita repetir ideas, usa bien las tools (incluido preguntar cuando el pedido no está claro) y pide aprobación antes de guardar.
 
@@ -141,12 +142,13 @@ Los posts anteriores entran como texto (copy y descripción breve de la pieza), 
 
 ## Fuera del TFI
 
-No construir nada de esto antes del 9 de diciembre. Se retoma después de la entrega.
+No construir nada de esto antes del 14 de diciembre. Se retoma después de la entrega.
 
 - **Agente Supervisor**: revisión automática una vez por semana, por cliente, para el área de supervisión. Verifica que lo publicado en las redes del cliente use el material disponible en Google Drive (las grabaciones, si las hay), que se suba en tiempo y forma, y que cumpla lo pactado, que está en Notion junto con la información de la marca. Entrega un informe semanal con alertas; la persona decide qué hacer con cada una. Se conecta a Google Drive, a las redes del cliente y a Notion.
 - **Extractor de tareas**: detecta el cliente de una reunión de Fathom, la destila con un modelo, extrae tareas y las crea como borrador en Notion. Las reuniones no se indexan crudas y las tareas quedan como "sugeridas" hasta aprobación humana.
 - **Qdrant y retrieval**: solo cuando el material de un cliente no entre en el contexto. Toda búsqueda deberá filtrar por `client_id` desde `core/`.
 - **Supabase y datos reales de clientes**: datos relacionales y permisos por empleado.
+- **Usuarios, vista de empleado y vista de admin**: login con Google (Supabase Auth), historial de sesiones por persona, consumo por usuario y reorganización de `core/`. Plan completo en `docs/plan-post-tfi.md`.
 - **Evaluación automática con un modelo como juez**, salvo que sobre tiempo en la iteración 5.
 
 `core/db.py` existe vacío para estos componentes; no se toca durante el TFI.

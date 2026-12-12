@@ -114,7 +114,7 @@ export function turnStats(turn: TurnRecord): TurnStats {
 // --- Recorrido por el grafo ---------------------------------------------------
 
 /** Nodos del grafo de LangGraph (creative/graph.py) más una por cada tool. */
-export type GraphNodeId = "start" | "call_model" | "run_tools" | "await_approval" | "step_limit" | "end" | `tool:${string}`;
+export type GraphNodeId = "start" | "smalltalk" | "call_model" | "run_tools" | "await_approval" | "step_limit" | "end" | `tool:${string}`;
 
 export interface PathStep {
   node: GraphNodeId;
@@ -127,6 +127,7 @@ const ROUTE_TO_NODE: Record<string, GraphNodeId> = {
   run_tools: "run_tools",
   await_approval: "await_approval",
   step_limit: "step_limit",
+  smalltalk: "smalltalk",
   __end__: "end",
 };
 
@@ -163,7 +164,7 @@ export function graphPath(events: TraceEvent[]): PathStep[] {
         break;
       case "route": {
         const node = ROUTE_TO_NODE[f.to];
-        if (node && node !== "end") push(node, e.at_ms, String(f.reason ?? ""), node === "await_approval" ? "pause" : node === "step_limit" ? "bad" : "tool");
+        if (node && node !== "end") push(node, e.at_ms, String(f.reason ?? ""), node === "await_approval" ? "pause" : node === "step_limit" ? "bad" : node === "smalltalk" ? "good" : "tool");
         break;
       }
       case "tool_start":
@@ -292,6 +293,8 @@ export function describeEvent(e: TraceEvent): EventDescription {
       return { icon: "▸", title: "Turno retomado", detail: f.approved ? "aprobado" : `rechazado${f.has_comment ? " con comentario" : ""}`, tone: f.approved ? "good" : "bad" };
     case "approval_resolved":
       return { icon: f.approved ? "✓" : "✗", title: `${f.approved ? "Aprobado" : "Rechazado"}: ${(f.tools ?? []).join(", ")}`, detail: f.has_comment ? "con comentario" : "", tone: f.approved ? "good" : "bad" };
+    case "smalltalk":
+      return { icon: "☺", title: "Cortesía: respuesta fija", detail: `${f.kind ?? ""} · sin llamar al modelo (0 tokens)`, tone: "good" };
     case "step_limit":
       return { icon: "■", title: "Tope de pasos", detail: `${f.steps}/${f.max_steps}`, tone: "bad" };
     case "render_queued":

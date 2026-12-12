@@ -5,7 +5,8 @@ import react from "@vitejs/plugin-react";
 // navegador ve un solo origen, así no hace falta CORS en el backend.
 // Todo lo que empieza con /api se reenvía a FastAPI sin el prefijo.
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), "");
+  // "." es la carpeta del front: así no hacen falta los tipos de Node (process.cwd()).
+  const env = loadEnv(mode, ".", "");
   const target = env.API_URL || "http://127.0.0.1:8000";
   return {
     plugins: [react()],

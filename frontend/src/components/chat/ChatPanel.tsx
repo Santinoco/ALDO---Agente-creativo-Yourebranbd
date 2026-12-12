@@ -4,7 +4,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
 import type { AgentSession } from "../../hooks/useAgentSession";
-import { formatDuration, formatSize, usd } from "../../lib/format";
+import { clientLabel, formatDuration, formatSize, usd } from "../../lib/format";
 import { modelLabel } from "../../lib/pricing";
 import { ms, type TurnStats } from "../../lib/trace";
 import ApprovalCard from "./ApprovalCard";
@@ -39,7 +39,12 @@ export default function ChatPanel({ s, stats, liveMs }: { s: AgentSession; stats
   return (
     <section className="flex min-h-0 flex-col overflow-hidden rounded-3xl border border-brand-line bg-white shadow-card">
       <div className="flex items-center justify-between border-b border-brand-line px-5 py-3">
-        <h2 className="eyebrow text-brand-ink">Conversación</h2>
+        <div className="flex items-center gap-2.5">
+          <h2 className="eyebrow text-brand-ink">Conversación con</h2>
+          {s.clientId && (
+            <span className="rounded-full bg-brand-red px-3 py-0.5 text-[13px] font-bold text-white">{clientLabel(s.clientId)}</span>
+          )}
+        </div>
         <span className="font-mono text-[10.5px] text-brand-muted">{s.threadId?.slice(0, 12) ?? "—"}</span>
       </div>
 
@@ -50,7 +55,7 @@ export default function ChatPanel({ s, stats, liveMs }: { s: AgentSession; stats
               Probá un pedido y mirá <span className="text-brand-red">cómo decide</span> el agente
             </h3>
             <p className="mb-5 text-[13.5px] text-brand-muted">
-              Conversación nueva con <span className="font-semibold text-brand-ink">{s.clientId || "…"}</span>.
+              Conversación nueva con <span className="font-semibold text-brand-ink">{s.clientId ? clientLabel(s.clientId) : "…"}</span>.
             </p>
             <div className="flex flex-wrap justify-center gap-2">
               {SUGGESTIONS.map((sug) => (

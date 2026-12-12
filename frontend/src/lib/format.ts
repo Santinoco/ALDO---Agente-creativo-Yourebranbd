@@ -20,3 +20,17 @@ export const formatWhen = (iso: string) =>
 
 let counter = 0;
 export const uid = () => `${Date.now().toString(36)}-${(counter++).toString(36)}`;
+
+/** Nombre visible de un cliente a partir de su id: "tambor" → "Tambor". */
+export const clientLabel = (clientId: string) => clientId.charAt(0).toUpperCase() + clientId.slice(1);
+
+/** Colores fijos por cliente (mismo id, mismo color), para la etiqueta de cada conversación. */
+export const clientColor = (clientId: string) => {
+  let hash = 0;
+  for (const char of clientId) hash = (hash * 31 + char.charCodeAt(0)) % 360;
+  return {
+    background: `hsl(${hash} 70% 94%)`,
+    color: `hsl(${hash} 55% 30%)`,
+    borderColor: `hsl(${hash} 55% 82%)`,
+  };
+};

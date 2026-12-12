@@ -1,0 +1,17 @@
+# Secretos y datos de clientes: nunca dentro de una imagen.
+.env
+.env.*
+!.env.example
+storage/
+data/miramarExpress/
+
+# Se regeneran en el build o no hacen falta para correr el backend.
+# frontend/ tiene su propia imagen (frontend/Dockerfile).
+venv/
+.venv/
+frontend/
+**/__pycache__/
+*.egg-info/
+.git/
+.claude/
+artifacts/

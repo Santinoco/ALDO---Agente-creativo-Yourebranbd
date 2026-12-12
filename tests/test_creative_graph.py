@@ -112,7 +112,7 @@ def test_text_only_reply_ends_turn_without_tools(provider, registry):
 
 def test_model_receives_tool_declarations(provider, registry):
     provider.script = [text_turn("hola")]
-    run_turn(build_graph(registry), SESSION, "hola")
+    run_turn(build_graph(registry), SESSION, "una idea")
 
     names = [tool["name"] for tool in provider.calls[0]["tools"]]
     assert names == ["echo", "broken"]
@@ -164,7 +164,7 @@ def test_tool_error_goes_back_to_model_and_conversation_continues(provider, regi
 
 def test_unknown_tool_goes_back_to_model(provider, registry):
     provider.script = [tool_turn("inventada"), text_turn("ok")]
-    outcome = run_turn(build_graph(registry), SESSION, "hola")
+    outcome = run_turn(build_graph(registry), SESSION, "una idea")
 
     assert provider.calls[1]["messages"][-1].result.metadata["error_type"] == "unknown_tool"
     assert outcome.reply == "ok"
@@ -211,7 +211,7 @@ def test_steps_reset_on_each_turn(provider, registry):
 def test_malformed_tool_call_is_retried_without_entering_history(provider, registry):
     provider.script = [malformed_turn(), text_turn("bien")]
     graph = build_graph(registry)
-    outcome = run_turn(graph, SESSION, "hola")
+    outcome = run_turn(graph, SESSION, "una idea")
 
     assert outcome.reply == "bien"
     assert len(provider.calls) == 2
@@ -222,7 +222,7 @@ def test_malformed_tool_call_is_retried_without_entering_history(provider, regis
 
 def test_malformed_tool_call_twice_gives_fixed_reply(provider, registry):
     provider.script = [malformed_turn(), malformed_turn()]
-    outcome = run_turn(build_graph(registry), SESSION, "hola")
+    outcome = run_turn(build_graph(registry), SESSION, "una idea")
 
     assert outcome.reply == agent_graph.MALFORMED_REPLY
 
@@ -230,7 +230,7 @@ def test_malformed_tool_call_twice_gives_fixed_reply(provider, registry):
 def test_model_error_gives_fixed_reply_and_session_keeps_working(provider, registry):
     graph = build_graph(registry)
     provider.script = [errors.InvalidRequestError("pedido inválido")]
-    outcome = run_turn(graph, SESSION, "hola")
+    outcome = run_turn(graph, SESSION, "una idea")
 
     assert outcome.reply == agent_graph.MODEL_ERROR_REPLY
     assert outcome.trace[0].error_type == "InvalidRequestError"
@@ -269,7 +269,7 @@ def test_each_turn_has_its_own_run_id_and_trace(provider, registry):
 def test_session_cannot_switch_client(provider, registry):
     graph = build_graph(registry)
     provider.script = [text_turn("hola")]
-    run_turn(graph, SESSION, "hola")
+    run_turn(graph, SESSION, "una idea")
 
     with pytest.raises(agent_graph.SessionClientMismatchError):
         run_turn(graph, AgentSession(thread_id=SESSION.thread_id, client_id="otro"), "hola")

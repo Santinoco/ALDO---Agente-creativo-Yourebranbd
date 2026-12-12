@@ -36,7 +36,7 @@ def failed(checks):
 def test_the_real_case_set_is_valid_and_uses_existing_clients():
     cases = load_cases()
     assert len(cases) >= 10
-    assert {case.criterion for case in cases} >= {"tools", "repeticion", "alcance", "estilo", "aprobacion"}
+    assert {case.criterion for case in cases} >= {"tools", "repeticion", "alcance", "estilo", "aprobacion", "demo"}
     for case in cases:
         assert (evaluation.ROOT / "data" / case.client_id / "brand.md").is_file(), case.id
 
@@ -51,6 +51,14 @@ def test_any_tool_wildcard():
     expect = TurnExpectation(must_not_call=["*"])
     assert failed(check_turn(expect, outcome())) == []
     assert failed(check_turn(expect, outcome(tools=["get_brand_info"]))) == ["no usa tools"]
+
+
+def test_model_calls_counts_only_the_agent_model_steps():
+    expect = TurnExpectation(model_calls=0)
+    courtesy = TurnOutcome(reply="¡Hola!", run_id="r", trace=[StepTrace(run_id="r", kind="smalltalk")], ideas=[])
+    answered = TurnOutcome(reply="¿UGC?", run_id="r", trace=[StepTrace(run_id="r", kind="model")], ideas=[])
+    assert failed(check_turn(expect, courtesy)) == []
+    assert failed(check_turn(expect, answered)) == ["llama al modelo 0 vez/veces"]
 
 
 @pytest.mark.parametrize(("flagged", "expected", "ok"), [(1, True, True), (0, True, False), (None, True, False),

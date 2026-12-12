@@ -1,4 +1,4 @@
-"""API de la pantalla de demo: transporte HTTP sobre el grafo, con proveedor simulado."""
+"""API del Agente Creativo: transporte HTTP sobre el grafo, con proveedor simulado."""
 
 from functools import partial
 from types import SimpleNamespace
@@ -81,13 +81,6 @@ def open_session(client, client_id="acme"):
     return response.json()["thread_id"]
 
 
-def test_index_serves_the_screen(client):
-    response = client.get("/")
-
-    assert response.status_code == 200
-    assert "Agente Creativo" in response.text
-
-
 def test_clients_lists_only_valid_client_folders(client):
     assert client.get("/clients").json() == ["acme", "globex"]
 
@@ -110,7 +103,7 @@ def test_message_returns_reply_trace_and_ideas(client, provider):
     thread_id = open_session(client)
     provider.turns = [turn(calls=[ToolCall(id="c1", tool_name="echo")]), turn(text="listo")]
 
-    response = client.post(f"/sessions/{thread_id}/messages", json={"text": "hola"})
+    response = client.post(f"/sessions/{thread_id}/messages", json={"text": "una idea"})
 
     assert response.status_code == 200
     body = response.json()
@@ -133,15 +126,15 @@ def test_session_keeps_its_client(client, provider, seen_clients):
         turn(calls=[ToolCall(id="g", tool_name="echo")]), turn(text="g"),
     ]
 
-    client.post(f"/sessions/{acme}/messages", json={"text": "hola"})
-    client.post(f"/sessions/{globex}/messages", json={"text": "hola"})
+    client.post(f"/sessions/{acme}/messages", json={"text": "una idea"})
+    client.post(f"/sessions/{globex}/messages", json={"text": "una idea"})
 
     # El cliente sale de la sesión abierta en el servidor, no de la petición.
     assert seen_clients == ["acme", "globex"]
 
 
 def test_message_to_unknown_session_is_404(client, provider):
-    response = client.post("/sessions/no-existe/messages", json={"text": "hola"})
+    response = client.post("/sessions/no-existe/messages", json={"text": "una idea"})
 
     assert response.status_code == 404
     assert provider.calls == []
